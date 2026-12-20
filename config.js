@@ -16,7 +16,7 @@
 window.POSYANDU_CONFIG = {
   APP_NAME: 'Sistem Posyandu',
   APP_VERSION: '3.0.0',
-  API_URL: '', // <-- TEMPEL URL WEB APP (.../exec) DI SINI
+  API_URL: 'https://script.google.com/macros/s/AKfycby6I-2RaIbixcYLcB29LrH1TSCzKjr1K-_YWOSDfg2VlzoQsqIp-IxkysC-LbBX3NVY/exec', // <-- TEMPEL URL WEB APP (.../exec) DI SINI
   REFRESH_SEC: 15,
   CREATOR_CREDIT: 'Dikembangkan oleh Kharizal A — Tegal',
 };
