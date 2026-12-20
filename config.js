@@ -5,7 +5,7 @@
  * milik deployment terbaru Anda.
  */
 window.POSYANDU_CONFIG = {
-  API_URL: "TEMPEL_URL_WEB_APP_EXEC_DI_SINI",
+  API_URL: "https://script.google.com/macros/s/AKfycbw_q4J9SOmAAB-3pu701OWne9NDYzPM7ANdA2VS6jqHDbXt5mMKJTJUxvNVTj0MS3O0/exec",
   APP_VERSION: "3.1.0",
 
   // Live Sync 5 perangkat (ping cache super ringan tanpa membaca Sheet jika tidak berubah)
