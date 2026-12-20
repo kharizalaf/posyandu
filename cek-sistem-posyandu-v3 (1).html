@@ -1,0 +1,3015 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Diagnostik &amp; Cek Sistem Posyandu v3.3.2000</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-elev: #111827;
+      --card: #162033;
+      --card-2: #1c2940;
+      --border: #28354d;
+      --text: #e5edf7;
+      --muted: #93a4be;
+      --accent: #14b8a6;
+      --accent-hover: #0d9488;
+      --accent-soft: rgba(20, 184, 166, 0.14);
+      --pass: #22c55e;
+      --pass-soft: rgba(34, 197, 94, 0.14);
+      --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.15);
+      --fail: #f43f5e;
+      --fail-soft: rgba(244, 63, 94, 0.15);
+      --info: #38bdf8;
+      --info-soft: rgba(56, 189, 248, 0.14);
+      --skip: #94a3b8;
+      --skip-soft: rgba(148, 163, 184, 0.14);
+      --shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+      --radius: 14px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    [data-theme="light"] {
+      --bg: #f1f5f9;
+      --bg-elev: #ffffff;
+      --card: #ffffff;
+      --card-2: #f8fafc;
+      --border: #d7e0ea;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0d9488;
+      --accent-hover: #0f766e;
+      --accent-soft: rgba(13, 148, 136, 0.12);
+      --pass: #15803d;
+      --pass-soft: rgba(21, 128, 61, 0.12);
+      --warn: #b45309;
+      --warn-soft: rgba(180, 83, 9, 0.12);
+      --fail: #be123c;
+      --fail-soft: rgba(190, 18, 60, 0.12);
+      --info: #0369a1;
+      --info-soft: rgba(3, 105, 161, 0.12);
+      --skip: #475569;
+      --skip-soft: rgba(71, 85, 105, 0.12);
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100vw;
+      overflow-x: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 14px 14px 48px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      margin-bottom: 14px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .logo {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0d9488, #0284c7);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 800;
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 700;
+      line-height: 1.25;
+      word-break: break-word;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .top-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      background: var(--info-soft);
+      color: var(--info);
+      border: 1px solid transparent;
+    }
+
+    .status-pill.pass { background: var(--pass-soft); color: var(--pass); }
+    .status-pill.warn { background: var(--warn-soft); color: var(--warn); }
+    .status-pill.fail { background: var(--fail-soft); color: var(--fail); }
+
+    /* Buttons */
+    button, .btn {
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      transition: background 0.15s, border-color 0.15s, transform 0.05s;
+      white-space: nowrap;
+    }
+
+    button:hover { background: var(--accent-soft); border-color: var(--accent); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    button.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+    button.danger {
+      background: var(--fail-soft);
+      color: var(--fail);
+      border-color: rgba(244, 63, 94, 0.35);
+    }
+    button.danger:hover { background: rgba(244, 63, 94, 0.25); }
+
+    button.sm { min-height: 32px; padding: 5px 10px; font-size: 0.78rem; }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin-bottom: 12px;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+    }
+
+    .tab-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 9px 14px;
+      border-radius: 10px;
+      min-height: 40px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .tab-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-header h2 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .card-header .sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .kpi {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 12px;
+      text-align: center;
+    }
+
+    .kpi .val {
+      font-size: 1.45rem;
+      font-weight: 800;
+      line-height: 1.15;
+    }
+
+    .kpi .lbl {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .kpi.pass .val { color: var(--pass); }
+    .kpi.warn .val { color: var(--warn); }
+    .kpi.fail .val { color: var(--fail); }
+    .kpi.info .val { color: var(--info); }
+    .kpi.skip .val { color: var(--skip); }
+
+    /* Progress Bar */
+    .progress-wrap {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      height: 12px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--pass));
+      transition: width 0.25s ease;
+    }
+
+    /* Forms */
+    label.field-label {
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    input[type="text"],
+    input[type="url"],
+    input[type="password"],
+    input[type="date"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--bg-elev);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-family: inherit;
+      font-size: 0.86rem;
+      min-height: 40px;
+      transition: border-color 0.15s;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    textarea {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      min-height: 110px;
+      resize: vertical;
+      line-height: 1.45;
+    }
+
+    .input-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .input-group input { flex: 1; min-width: 0; }
+
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    .check-row input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 1px;
+      accent-color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    /* Callouts */
+    .callout {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      border: 1px solid var(--border);
+      background: var(--info-soft);
+      color: var(--text);
+      margin-bottom: 12px;
+    }
+    .callout.warn { background: var(--warn-soft); border-color: rgba(245, 158, 11, 0.35); }
+    .callout.fail { background: var(--fail-soft); border-color: rgba(244, 63, 94, 0.35); }
+    .callout.pass { background: var(--pass-soft); border-color: rgba(34, 197, 94, 0.35); }
+
+    /* Accordion / Details */
+    details {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-top: 10px;
+    }
+    details summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 0.85rem;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    details summary::-webkit-details-marker { display: none; }
+    details summary::after {
+      content: "▾";
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    details[open] summary::after { content: "▴"; }
+    details .details-body { margin-top: 12px; }
+
+    /* Action Table */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+      min-width: 620px;
+    }
+
+    th, td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--card-2);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      position: sticky;
+      top: 0;
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .badge.PASS { background: var(--pass-soft); color: var(--pass); }
+    .badge.WARN { background: var(--warn-soft); color: var(--warn); }
+    .badge.FAIL { background: var(--fail-soft); color: var(--fail); }
+    .badge.INFO { background: var(--info-soft); color: var(--info); }
+    .badge.SKIP { background: var(--skip-soft); color: var(--skip); }
+
+    .tag-ro {
+      font-size: 0.68rem;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: var(--info-soft);
+      color: var(--info);
+      font-weight: 700;
+    }
+    .tag-rw {
+      font-size: 0.68rem;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: var(--warn-soft);
+      color: var(--warn);
+      font-weight: 700;
+    }
+
+    .result-item {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--info);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .result-item.PASS { border-left-color: var(--pass); }
+    .result-item.WARN { border-left-color: var(--warn); }
+    .result-item.FAIL { border-left-color: var(--fail); }
+    .result-item.SKIP { border-left-color: var(--skip); }
+
+    .result-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    .result-title {
+      font-weight: 700;
+      font-size: 0.86rem;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      word-break: break-word;
+    }
+
+    .result-meta {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .result-summary {
+      font-size: 0.81rem;
+      margin-top: 4px;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .result-fix {
+      font-size: 0.78rem;
+      margin-top: 5px;
+      color: var(--warn);
+    }
+
+    .result-detail {
+      display: none;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+    }
+    .result-item.open .result-detail { display: block; }
+
+    pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      line-height: 1.45;
+      margin: 4px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 280px;
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .filter-chip {
+      min-height: 32px;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      border-radius: 999px;
+    }
+    .filter-chip.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+      background: var(--card-2);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      margin-bottom: 12px;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .small { font-size: 0.76rem; }
+    .mt-2 { margin-top: 8px; }
+    .mt-3 { margin-top: 12px; }
+    .mb-2 { margin-bottom: 8px; }
+
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid var(--accent);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      z-index: 999;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      transition: transform 0.2s, opacity 0.2s;
+      pointer-events: none;
+      max-width: calc(100vw - 24px);
+      text-align: center;
+    }
+    .toast.show {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+    }
+
+    footer {
+      text-align: center;
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 22px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    @media (max-width: 600px) {
+      .app { padding: 10px 10px 44px; }
+      .topbar { padding: 12px; }
+      .brand h1 { font-size: 1.02rem; }
+      .top-actions { width: 100%; }
+      .top-actions button { flex: 1; }
+      table { min-width: 520px; }
+    }
+
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .tabs, .no-print, .toast, button, .dropzone, textarea { display: none !important; }
+      .tab-panel { display: none !important; }
+      #tab-report { display: block !important; }
+      .card, .result-item, .kpi { box-shadow: none !important; border-color: #cbd5e1 !important; break-inside: avoid; }
+      .result-detail { display: block !important; }
+      pre { background: #f8fafc !important; color: #000 !important; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <!-- HEADER -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">QC</div>
+      <div>
+        <h1>Panel Cek &amp; Diagnostik Posyandu v3.3.2000</h1>
+        <p id="envInfo">Memeriksa lingkungan browser &amp; waktu WIB...</p>
+      </div>
+    </div>
+    <div class="top-actions no-print">
+      <span id="globalBadge" class="status-pill">SIAP UJI</span>
+      <button id="btnRunAll" class="primary" type="button">▶ Jalankan Semua Cek</button>
+      <button id="btnTheme" type="button" title="Ganti Tema Gelap / Terang">🌓 Tema</button>
+    </div>
+  </header>
+
+  <!-- TABS -->
+  <nav class="tabs no-print" role="tablist" aria-label="Menu Diagnostik">
+    <button class="tab-btn active" role="tab" data-tab="tab-api">1. API, PIN &amp; Action</button>
+    <button class="tab-btn" role="tab" data-tab="tab-db">2. Audit Database v3</button>
+    <button class="tab-btn" role="tab" data-tab="tab-code">3. Analisis Kode (.gs)</button>
+    <button class="tab-btn" role="tab" data-tab="tab-device">4. Browser &amp; Perangkat</button>
+    <button class="tab-btn" role="tab" data-tab="tab-report">5. Laporan Hasil (<span id="tabCount">0</span>)</button>
+    <button class="tab-btn" role="tab" data-tab="tab-snippet">6. Snippet GAS &amp; Panduan</button>
+  </nav>
+
+  <!-- TAB 1: API, PIN & ACTION -->
+  <section id="tab-api" class="tab-panel active">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Koneksi Web App Google Apps Script</h2>
+          <div class="sub">Menguji endpoint live, otorisasi PIN per peran, validasi error, dan setiap <code>action</code> backend.</div>
+        </div>
+        <span id="gasModeBadge" class="badge INFO">MODE: FETCH HTTP</span>
+      </div>
+
+      <div class="callout warn" id="securityNotice">
+        <strong>Keamanan:</strong> File ini berjalan 100% lokal di browser Anda. PIN <strong>tidak disimpan</strong> di <code>localStorage</code> dan otomatis disamarkan (<code>****</code>) pada log maupun laporan ekspor. Secara default hanya pengujian <strong>baca (read-only)</strong> yang aktif agar data asli di <em>Database Posyandu v3</em> tetap aman.
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="webAppUrl">URL Web App Google Apps Script (/exec)</label>
+          <input id="webAppUrl" type="url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" autocomplete="off" />
+          <div class="small muted mt-2">Pastikan deployment Web App disetel: <em>Execute as: Me</em> &amp; <em>Who has access: Anyone</em> jika diakses dari luar Google.</div>
+        </div>
+        <div class="grid">
+          <div>
+            <label class="field-label" for="httpMode">Metode Komunikasi</label>
+            <select id="httpMode">
+              <option value="auto">Otomatis (coba GET lalu POST text/plain)</option>
+              <option value="post_text">POST JSON (Content-Type: text/plain)</option>
+              <option value="post_form">POST Form (application/x-www-form-urlencoded)</option>
+              <option value="get">GET (Query String)</option>
+              <option value="gas_run">google.script.run (hanya di dalam HtmlService)</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="timeoutMs">Batas Waktu per Cek (ms)</label>
+            <input id="timeoutMs" type="number" min="2000" max="60000" step="1000" value="15000" />
+          </div>
+        </div>
+      </div>
+
+      <div class="grid mt-3">
+        <div>
+          <label class="field-label" for="defaultPosyandu">ID Posyandu Uji</label>
+          <input id="defaultPosyandu" type="text" value="PSY-01" placeholder="PSY-01" />
+        </div>
+        <div>
+          <label class="field-label" for="defaultTanggal">Tanggal Kunjungan Uji</label>
+          <input id="defaultTanggal" type="date" />
+        </div>
+        <div>
+          <label class="field-label" for="expectedVersion">Target Versi Sistem / Skema</label>
+          <input id="expectedVersion" type="text" value="3.3.2000" />
+        </div>
+      </div>
+
+      <div class="card-header mt-3">
+        <div>
+          <h2>Uji PIN Per Peran &amp; Otorisasi Negatif</h2>
+          <div class="sub">Kosongkan peran yang tidak dipakai. PIN tidak dikirim ke pihak lain selain URL Web App Anda.</div>
+        </div>
+        <button id="btnTogglePins" class="sm" type="button">👁 Tampilkan PIN</button>
+      </div>
+
+      <div class="grid">
+        <div>
+          <label class="field-label" for="pinAdmin">PIN Admin</label>
+          <input id="pinAdmin" type="password" inputmode="numeric" placeholder="Masukkan PIN Admin" autocomplete="new-password" />
+        </div>
+        <div>
+          <label class="field-label" for="pinDaftar">PIN Pendaftaran / Kader</label>
+          <input id="pinDaftar" type="password" inputmode="numeric" placeholder="Masukkan PIN Pendaftaran" autocomplete="new-password" />
+        </div>
+        <div>
+          <label class="field-label" for="pinNonNakes">PIN Non-Nakes</label>
+          <input id="pinNonNakes" type="password" inputmode="numeric" placeholder="Masukkan PIN Non-Nakes" autocomplete="new-password" />
+        </div>
+        <div>
+          <label class="field-label" for="pinNakes">PIN Nakes</label>
+          <input id="pinNakes" type="password" inputmode="numeric" placeholder="Masukkan PIN Nakes" autocomplete="new-password" />
+        </div>
+      </div>
+
+      <div class="grid mt-3">
+        <label class="check-row">
+          <input id="chkNegativePin" type="checkbox" checked />
+          <span><strong>Uji PIN Salah (Keamanan):</strong> Mengirim PIN fiktif (<code>000000_SALAH</code>) untuk memastikan backend menolak akses dengan benar.</span>
+        </label>
+        <label class="check-row">
+          <input id="chkUnknownAction" type="checkbox" checked />
+          <span><strong>Uji Action Tak Dikenal:</strong> Mengirim action acak untuk memastikan backend mengembalikan JSON error rapi, bukan crash.</span>
+        </label>
+        <label class="check-row">
+          <input id="chkEnableWrite" type="checkbox" />
+          <span><strong style="color:var(--warn)">Aktifkan Uji Mutasi / Tulis (Opt-In):</strong> Hanya aktifkan bila memakai DB staging/salinan agar tidak menambah baris uji di DB asli.</span>
+        </label>
+      </div>
+
+      <details>
+        <summary>Pengaturan Nama Parameter Request (sesuaikan dengan Code.gs Anda)</summary>
+        <div class="details-body">
+          <div class="grid">
+            <div>
+              <label class="field-label" for="paramAction">Key Nama Action</label>
+              <input id="paramAction" type="text" value="action" />
+            </div>
+            <div>
+              <label class="field-label" for="paramPin">Key PIN</label>
+              <input id="paramPin" type="text" value="pin" />
+            </div>
+            <div>
+              <label class="field-label" for="paramRole">Key Peran (Role)</label>
+              <input id="paramRole" type="text" value="role" />
+            </div>
+            <div>
+              <label class="field-label" for="paramPosyandu">Key Posyandu ID</label>
+              <input id="paramPosyandu" type="text" value="posyandu_id" />
+            </div>
+            <div>
+              <label class="field-label" for="paramTanggal">Key Tanggal</label>
+              <input id="paramTanggal" type="text" value="tanggal" />
+            </div>
+            <div>
+              <label class="field-label" for="paramPayload">Format Body POST</label>
+              <select id="paramPayload">
+                <option value="flat">Flat JSON: { action, pin, role, posyandu_id, ... }</option>
+                <option value="nested">Nested data: { action, pin, role, data: { ... } }</option>
+              </select>
+            </div>
+          </div>
+          <div class="small muted mt-2">Tips: Gunakan tab <strong>3. Analisis Kode (.gs)</strong> untuk mengekstrak otomatis daftar <code>action</code> langsung dari file <code>Code.gs</code> milik Anda.</div>
+        </div>
+      </details>
+
+      <div class="toolbar mt-3">
+        <button id="btnRunApi" class="primary" type="button">🔍 Tes API, PIN &amp; Action</button>
+        <button id="btnSaveConfig" type="button">💾 Simpan URL &amp; Daftar Action</button>
+        <button id="btnResetConfig" type="button">↺ Reset Default</button>
+      </div>
+    </div>
+
+    <!-- Action Matrix -->
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Daftar Pengujian Action</h2>
+          <div class="sub">Centang action yang tersedia di backend Anda. Klik tombol <strong>+ Tambah Action</strong> atau impor dari Tab 3.</div>
+        </div>
+        <div class="toolbar">
+          <button id="btnSelectReadOnly" class="sm" type="button">Pilih Read-Only</button>
+          <button id="btnSelectNone" class="sm" type="button">Kosongkan Pilihan</button>
+          <button id="btnAddAction" class="sm primary" type="button">+ Tambah Action</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:42px;">Uji</th>
+              <th style="width:170px;">Nama Action</th>
+              <th style="width:90px;">Kategori</th>
+              <th style="width:85px;">Metode</th>
+              <th style="width:105px;">Peran / PIN</th>
+              <th style="width:80px;">Sifat</th>
+              <th>Payload Tambahan (JSON)</th>
+              <th style="width:52px;">Hapus</th>
+            </tr>
+          </thead>
+          <tbody id="actionTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: AUDIT DATABASE V3 -->
+  <section id="tab-db" class="tab-panel">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Audit Skema &amp; Integritas Data Database Posyandu v3</h2>
+          <div class="sub">Memeriksa header kolom (9 / 14 / 31 / 3 / 9), versi <code>3.3.2000</code>, relasi ID, status, NIK, antrean ganda, dan backup pasca-upgrade.</div>
+        </div>
+        <div class="toolbar">
+          <button id="btnLoadSampleDb" class="sm" type="button">📋 Muat Contoh Simulasi</button>
+          <button id="btnRunDbAudit" class="sm primary" type="button">▶ Jalankan Audit DB</button>
+        </div>
+      </div>
+
+      <div class="dropzone" id="dbDropzone" tabindex="0" role="button" aria-label="Pilih atau seret file JSON, CSV, atau TSV database">
+        <strong>Seret &amp; lepas file di sini</strong> atau klik untuk memilih file (<code>.json</code>, <code>.csv</code>, <code>.tsv</code>, <code>.txt</code>)<br />
+        <span class="small muted">Untuk Google Sheets, bisa pilih <em>File → Download → CSV</em> per tab atau copy-paste langsung ke kotak di bawah.</span>
+        <input id="dbFileInput" type="file" accept=".json,.csv,.tsv,.txt" multiple hidden />
+      </div>
+
+      <div class="callout info">
+        <strong>Format yang didukung:</strong><br />
+        1) JSON objek lengkap: <code>{"posyandu":[...],"peserta":[...],"kunjungan":[...],"pengaturan":[...],"audit_log":[...]}</code> (bisa juga sertakan <code>"backups":[...]</code> atau array <code>sheet_names</code>).<br />
+        2) Copy-paste langsung dari Google Sheets (pemisah TAB / TSV atau koma CSV) pada masing-masing kotak tab di bawah ini.
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label class="field-label" for="rawPosyandu">Tab <code>posyandu</code> (Target: 9 kolom)</label>
+          <textarea id="rawPosyandu" placeholder="Tempel TSV/CSV dari tab posyandu (baris pertama = header)..."></textarea>
+        </div>
+        <div>
+          <label class="field-label" for="rawPeserta">Tab <code>peserta</code> (Target: 14 kolom)</label>
+          <textarea id="rawPeserta" placeholder="Tempel TSV/CSV dari tab peserta (baris pertama = header)..."></textarea>
+        </div>
+        <div>
+          <label class="field-label" for="rawKunjungan">Tab <code>kunjungan</code> (Target: 31 kolom)</label>
+          <textarea id="rawKunjungan" placeholder="Tempel TSV/CSV dari tab kunjungan (baris pertama = header)..."></textarea>
+        </div>
+        <div>
+          <label class="field-label" for="rawPengaturan">Tab <code>pengaturan</code> (Target: 3 kolom)</label>
+          <textarea id="rawPengaturan" placeholder="Tempel TSV/CSV dari tab pengaturan (key, value, updated_at)..."></textarea>
+        </div>
+        <div>
+          <label class="field-label" for="rawAuditLog">Tab <code>audit_log</code> (Target: 9 kolom)</label>
+          <textarea id="rawAuditLog" placeholder="Tempel TSV/CSV dari tab audit_log..."></textarea>
+        </div>
+        <div>
+          <label class="field-label" for="rawSheetNames">Daftar Nama Tab / Sheet (Opsional, 1 nama per baris)</label>
+          <textarea id="rawSheetNames" placeholder="Contoh:&#10;posyandu&#10;peserta&#10;kunjungan&#10;pengaturan&#10;audit_log&#10;_BAK_20261220_133742_posyandu&#10;Sheet1"></textarea>
+        </div>
+      </div>
+
+      <div class="toolbar mt-3">
+        <button id="btnClearDbInputs" type="button">🗑 Bersihkan Input DB</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: ANALISIS KODE (.GS) -->
+  <section id="tab-code" class="tab-panel">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Pemindai Kode Google Apps Script (<code>Code.gs</code>) — Offline</h2>
+          <div class="sub">Ekstrak otomatis daftar <code>action</code>, mekanisme PIN, referensi tab database, dan potensi bug sebelum menguji Web App.</div>
+        </div>
+        <div class="toolbar">
+          <button id="btnAnalyzeCode" class="sm primary" type="button">🔎 Analisis Kode</button>
+          <button id="btnImportActions" class="sm" type="button" disabled>⤵ Kirim Action ke Tab 1</button>
+        </div>
+      </div>
+
+      <div class="callout">
+        Salin kode dari editor Apps Script (<code>Code.gs</code>) dan tempel di bawah (atau upload file <code>.gs</code> / <code>.js</code> / <code>.txt</code> / <code>.html</code>). Analisis dilakukan 100% lokal di browser dan tidak diunggah ke server mana pun.
+      </div>
+
+      <div class="toolbar mb-2">
+        <input id="codeFileInput" type="file" accept=".gs,.js,.txt,.html" hidden />
+        <button id="btnUploadCode" class="sm" type="button">📁 Buka File Kode</button>
+        <span id="codeDetectInfo" class="small muted">Belum ada analisis.</span>
+      </div>
+
+      <textarea id="codeInput" style="min-height:220px;" placeholder="// Tempel isi Code.gs atau file frontend HTML di sini...&#10;// Pemindai akan mencari:&#10;// - case 'namaAction': / action === 'namaAction' / handlers&#10;// - Penggunaan PropertiesService, PIN, token, LockService, SpreadsheetApp&#10;// - doGet / doPost & respons ContentService JSON"></textarea>
+
+      <div id="codeAnalysisOutput" class="mt-3"></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: BROWSER & PERANGKAT -->
+  <section id="tab-device" class="tab-panel">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Cek Browser, Penyimpanan Lokal &amp; Fitur Antrean</h2>
+          <div class="sub">Memastikan HP Android / PC petugas siap menjalankan penyimpanan offline, suara panggil antrean, clipboard, dan zona waktu WIB.</div>
+        </div>
+        <button id="btnRunDeviceCheck" class="sm primary" type="button">▶ Jalankan Cek Perangkat</button>
+      </div>
+
+      <div class="grid">
+        <button id="btnTestVoice" type="button">🔊 Uji Suara Panggil Antrean (TTS Bahasa Indonesia)</button>
+        <button id="btnTestClipboard" type="button">📋 Uji Salin ke Clipboard</button>
+        <button id="btnTestStorage" type="button">💾 Uji localStorage &amp; sessionStorage</button>
+        <button id="btnTestOffline" type="button">🌐 Cek Status Jaringan</button>
+      </div>
+
+      <div id="deviceQuickOut" class="callout mt-3">Klik tombol <strong>Jalankan Cek Perangkat</strong> atau salah satu uji cepat di atas.</div>
+    </div>
+  </section>
+
+  <!-- TAB 5: LAPORAN HASIL -->
+  <section id="tab-report" class="tab-panel">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Ringkasan Laporan Diagnostik</h2>
+          <div class="sub" id="reportTimestamp">Belum ada pengujian yang dijalankan.</div>
+        </div>
+        <div class="toolbar no-print">
+          <button id="btnCopyWa" class="sm" type="button">📲 Salin Ringkasan Teks/WA</button>
+          <button id="btnExportJson" class="sm" type="button">⬇ Ekspor JSON</button>
+          <button id="btnExportCsv" class="sm" type="button">⬇ Ekspor CSV</button>
+          <button id="btnPrint" class="sm" type="button">🖨 Cetak / PDF</button>
+          <button id="btnClearReport" class="sm danger" type="button">🗑 Hapus Laporan</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi info"><div class="val" id="kpiTotal">0</div><div class="lbl">Total Cek</div></div>
+        <div class="kpi pass"><div class="val" id="kpiPass">0</div><div class="lbl">Lolos</div></div>
+        <div class="kpi warn"><div class="val" id="kpiWarn">0</div><div class="lbl">Peringatan</div></div>
+        <div class="kpi fail"><div class="val" id="kpiFail">0</div><div class="lbl">Gagal</div></div>
+        <div class="kpi skip"><div class="val" id="kpiSkip">0</div><div class="lbl">Dilewati</div></div>
+        <div class="kpi"><div class="val" id="kpiLatency">-</div><div class="lbl">Rata-rata ms</div></div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;">
+        <span><strong>Skor Kesehatan Sistem</strong></span>
+        <span id="healthPct" class="mono">0%</span>
+      </div>
+      <div class="progress-wrap"><div id="healthBar" class="progress-bar"></div></div>
+
+      <div class="filter-bar mt-3 no-print">
+        <button class="filter-chip active" data-filter="ALL" type="button">Semua</button>
+        <button class="filter-chip" data-filter="FAIL" type="button">Gagal</button>
+        <button class="filter-chip" data-filter="WARN" type="button">Peringatan</button>
+        <button class="filter-chip" data-filter="PASS" type="button">Lolos</button>
+        <button class="filter-chip" data-filter="INFO" type="button">Info</button>
+        <button class="filter-chip" data-filter="SKIP" type="button">Dilewati</button>
+        <select id="categoryFilter" style="width:auto;min-height:32px;padding:4px 8px;font-size:0.78rem;">
+          <option value="ALL">Semua Modul</option>
+        </select>
+        <button id="btnExpandAll" class="sm" type="button" style="margin-left:auto;">Buka/Tutup Detail</button>
+      </div>
+
+      <div id="resultsContainer">
+        <div class="callout">Belum ada hasil. Buka tab <strong>1. API, PIN &amp; Action</strong> atau <strong>2. Audit Database v3</strong>, lalu klik <strong>Jalankan Semua Cek</strong>.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 6: SNIPPET GAS & PANDUAN -->
+  <section id="tab-snippet" class="tab-panel">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Checklist Pasca-Upgrade v3.3.2000 &amp; Panduan Troubleshooting</h2>
+          <div class="sub">Hal-hal penting yang wajib dipastikan pada Sistem Posyandu &amp; Google Apps Script.</div>
+        </div>
+      </div>
+      <ul style="margin:0;padding-left:18px;font-size:0.84rem;line-height:1.65;">
+        <li><strong>Cek Deployment Terbaru:</strong> Setelah mengedit <code>Code.gs</code>, buat <em>Deploy → Manage deployments → Edit → New version</em>. Jika masih memakai versi deployment lama, baris baru pada <code>kunjungan</code> bisa gagal mengisi kolom v3 seperti <code>jumlah_panggil</code> dan <code>versi_data</code>.</li>
+        <li><strong>CORS &amp; Pre-flight GAS:</strong> Request <code>POST</code> dengan header <code>Content-Type: application/json</code> memicu preflight <code>OPTIONS</code> yang ditolak Apps Script. Gunakan <code>text/plain;charset=utf-8</code> atau <code>GET</code> (alat ini sudah otomatis melakukannya).</li>
+        <li><strong>Redirect &amp; Akses Web App:</strong> Bila respon berstatus 200 tetapi isinya HTML halaman login Google (<code>accounts.google.com</code>), ubah pengaturan <em>Who has access</em> menjadi <strong>Anyone</strong> saat deploy.</li>
+        <li><strong>PIN &amp; Keamanan:</strong> Simpan PIN peran (Admin, Kader/Pendaftaran, Non-Nakes, Nakes) di <em>Project Settings → Script Properties</em> pada Apps Script, jangan ditulis di file HTML publik. Pastikan setiap action mutasi memvalidasi PIN di sisi server.</li>
+        <li><strong>Kebersihan Database:</strong> Setelah yakin semua fitur berjalan lancar dari backup <code>_BAK_*</code>, bersihkan tab kosong sisa (misal <code>Sheet1</code>), ganti alamat contoh (<code>Contoh lokasi...</code>), lengkapi <code>kelurahan</code>, <code>kecamatan</code>, dan <code>posyandu_asal_id</code>, serta ganti NIK dummy sebelum operasional penuh.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Snippet Endpoint Diagnostik Aman untuk <code>Code.gs</code> (Opsional)</h2>
+          <div class="sub">Hanya mengembalikan status boolean, versi, nama tab, kelengkapan kolom, &amp; jumlah baris — <strong>tidak membocorkan data warga atau PIN asli</strong>.</div>
+        </div>
+        <button id="btnCopySnippet" class="sm primary" type="button">📋 Salin Snippet</button>
+      </div>
+      <pre id="gasSnippet">// Tambahkan case 'diagnostik' (atau panggil fungsi ini di doGet/doPost)
+function handleDiagnostik_(payload) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var required = {
+    posyandu: ['id','nama','rw','alamat','status_aktif','created_at','kelurahan','kecamatan','updated_at'],
+    peserta: ['id','nomor_peserta','nama','jenis_kelamin','tanggal_lahir','nik','no_hp','alamat','nama_ibu','kategori','created_at','posyandu_asal_id','status_aktif','updated_at'],
+    kunjungan: ['id','tanggal_kunjungan','posyandu_id','peserta_id','nomor_antrean','status','waktu_daftar','berat_badan_kg','tinggi_badan_cm','lingkar_kepala_cm','lingkar_lengan_cm','lingkar_perut_cm','catatan_non_nakes','waktu_non_nakes','sistolik_mmhg','diastolik_mmhg','gula_darah','keluhan','tindakan','rujukan','catatan_nakes','waktu_nakes','updated_at','jenis_gula_darah','satuan_gula_darah','petugas_non_nakes','petugas_nakes','posyandu_sebelumnya_id','waktu_panggil','jumlah_panggil','versi_data'],
+    pengaturan: ['key','value','updated_at'],
+    audit_log: ['id','waktu','aksi','modul','entitas_id','detail','posyandu_asal','posyandu_tujuan','operator']
+  };
+
+  var sheets = ss.getSheets().map(function(s) { return s.getName(); });
+  var schema = {};
+  Object.keys(required).forEach(function(name) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) {
+      schema[name] = { exists: false, rows: 0, missingCols: required[name] };
+      return;
+    }
+    var lastCol = Math.max(sh.getLastColumn(), 1);
+    var header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) { return String(h).trim(); });
+    var missing = required[name].filter(function(c) { return header.indexOf(c) === -1; });
+    schema[name] = {
+      exists: true,
+      rows: Math.max(sh.getLastRow() - 1, 0),
+      colCount: header.length,
+      missingCols: missing
+    };
+  });
+
+  // Baca versi dari tab pengaturan (tanpa membocorkan kunci rahasia)
+  var versions = {};
+  var cfg = ss.getSheetByName('pengaturan');
+  if (cfg &amp;&amp; cfg.getLastRow() &gt;= 2) {
+    cfg.getRange(2, 1, cfg.getLastRow() - 1, 2).getValues().forEach(function(r) {
+      var k = String(r[0]).trim();
+      if (k === 'app_version' || k === 'db_schema_version' || k === 'last_upgrade_at') {
+        versions[k] = String(r[1]);
+      }
+    });
+  }
+
+  return {
+    ok: true,
+    timestamp: Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss'),
+    spreadsheet_name: ss.getName(),
+    versions: versions,
+    sheet_count: sheets.length,
+    sheet_names: sheets,
+    backup_sheets: sheets.filter(function(n) { return n.indexOf('_BAK_') === 0; }),
+    schema: schema,
+    pin_provided: Boolean(payload &amp;&amp; payload.pin),
+    // Ganti dengan fungsi verifikasi PIN milik Anda (jangan return PIN asli!):
+    pin_valid: typeof cekPinValid_ === 'function' &amp;&amp; payload &amp;&amp; payload.pin
+      ? Boolean(cekPinValid_(payload.role || 'admin', payload.pin))
+      : null
+  };
+}</pre>
+    </div>
+  </section>
+
+  <footer>
+    Panel Cek &amp; Diagnostik Sistem Posyandu v3.3.2000 &bull; Berjalan 100% lokal di browser (offline-ready, bebas dependency eksternal) &bull; Tidak menyimpan atau mengirim PIN ke pihak ketiga.
+  </footer>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ====== KONSTANTA SKEMA DATABASE POSYANDU v3.3.2000 ====== */
+  const SCHEMA_V3 = {
+    posyandu: ['id','nama','rw','alamat','status_aktif','created_at','kelurahan','kecamatan','updated_at'],
+    peserta: ['id','nomor_peserta','nama','jenis_kelamin','tanggal_lahir','nik','no_hp','alamat','nama_ibu','kategori','created_at','posyandu_asal_id','status_aktif','updated_at'],
+    kunjungan: ['id','tanggal_kunjungan','posyandu_id','peserta_id','nomor_antrean','status','waktu_daftar','berat_badan_kg','tinggi_badan_cm','lingkar_kepala_cm','lingkar_lengan_cm','lingkar_perut_cm','catatan_non_nakes','waktu_non_nakes','sistolik_mmhg','diastolik_mmhg','gula_darah','keluhan','tindakan','rujukan','catatan_nakes','waktu_nakes','updated_at','jenis_gula_darah','satuan_gula_darah','petugas_non_nakes','petugas_nakes','posyandu_sebelumnya_id','waktu_panggil','jumlah_panggil','versi_data'],
+    pengaturan: ['key','value','updated_at'],
+    audit_log: ['id','waktu','aksi','modul','entitas_id','detail','posyandu_asal','posyandu_tujuan','operator']
+  };
+
+  const VALID_KUNJUNGAN_STATUS = new Set(['MENUNGGU_NON_NAKES', 'MENUNGGU_NAKES', 'SELESAI', 'BATAL']);
+  const V3_NEW_COLS_KUNJUNGAN = ['jenis_gula_darah','satuan_gula_darah','petugas_non_nakes','petugas_nakes','posyandu_sebelumnya_id','waktu_panggil','jumlah_panggil','versi_data'];
+
+  const DEFAULT_ACTIONS = [
+    { enabled: true,  action: 'ping',               category: 'Koneksi',   method: 'AUTO', role: 'NONE',     write: false, extra: '{}' },
+    { enabled: true,  action: 'diagnostik',         category: 'Koneksi',   method: 'AUTO', role: 'admin',    write: false, extra: '{}' },
+    { enabled: true,  action: 'health',             category: 'Koneksi',   method: 'AUTO', role: 'NONE',     write: false, extra: '{}' },
+    { enabled: true,  action: 'getConfig',          category: 'Database',  method: 'AUTO', role: 'NONE',     write: false, extra: '{}' },
+    { enabled: true,  action: 'verifyPin',          category: 'PIN',       method: 'AUTO', role: 'admin',    write: false, extra: '{}' },
+    { enabled: true,  action: 'login',              category: 'PIN',       method: 'AUTO', role: 'admin',    write: false, extra: '{}' },
+    { enabled: true,  action: 'getPosyandu',        category: 'Master',    method: 'AUTO', role: 'NONE',     write: false, extra: '{}' },
+    { enabled: true,  action: 'getPeserta',         category: 'Master',    method: 'AUTO', role: 'daftar',   write: false, extra: '{}' },
+    { enabled: true,  action: 'getAntrean',         category: 'Antrean',   method: 'AUTO', role: 'daftar',   write: false, extra: '{}' },
+    { enabled: true,  action: 'getKunjungan',       category: 'Kunjungan', method: 'AUTO', role: 'nonnakes', write: false, extra: '{}' },
+    { enabled: true,  action: 'getDisplayAntrean',  category: 'Antrean',   method: 'AUTO', role: 'NONE',     write: false, extra: '{}' },
+    { enabled: true,  action: 'getLaporan',         category: 'Laporan',   method: 'AUTO', role: 'admin',    write: false, extra: '{}' },
+    { enabled: true,  action: 'getAuditLog',        category: 'Audit',     method: 'AUTO', role: 'admin',    write: false, extra: '{}' },
+    { enabled: false, action: 'tambahPeserta',      category: 'Mutasi',    method: 'POST', role: 'daftar',   write: true,  extra: '{"nama":"[TEST-CEK] Uji Sistem","jenis_kelamin":"P","tanggal_lahir":"2020-01-01","nik":"9999999999999999","kategori":"Anak"}' },
+    { enabled: false, action: 'daftarKunjungan',    category: 'Mutasi',    method: 'POST', role: 'daftar',   write: true,  extra: '{"peserta_id":"[ID_UJI]","catatan":"[TEST-CEK]"}' },
+    { enabled: false, action: 'simpanNonNakes',     category: 'Mutasi',    method: 'POST', role: 'nonnakes', write: true,  extra: '{"kunjungan_id":"[ID_UJI]","berat_badan_kg":12,"tinggi_badan_cm":88}' },
+    { enabled: false, action: 'simpanNakes',        category: 'Mutasi',    method: 'POST', role: 'nakes',    write: true,  extra: '{"kunjungan_id":"[ID_UJI]","keluhan":"[TEST-CEK]","tindakan":"Uji"}' },
+    { enabled: false, action: 'panggilAntrean',     category: 'Mutasi',    method: 'POST', role: 'nonnakes', write: true,  extra: '{"kunjungan_id":"[ID_UJI]"}' },
+    { enabled: false, action: 'batalKunjungan',     category: 'Mutasi',    method: 'POST', role: 'daftar',   write: true,  extra: '{"kunjungan_id":"[ID_UJI]"}' }
+  ];
+
+  const STORAGE_KEY = 'posyandu_v3_diag_config_v1';
+  const state = {
+    actions: JSON.parse(JSON.stringify(DEFAULT_ACTIONS)),
+    results: [],
+    filterStatus: 'ALL',
+    filterCategory: 'ALL',
+    allExpanded: false,
+    detectedActions: []
+  };
+
+  /* ====== UTILITAS AMAN ====== */
+  const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function toast(msg, ms = 2600) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  function nowWib() {
+    try {
+      return new Intl.DateTimeFormat('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        dateStyle: 'medium',
+        timeStyle: 'medium'
+      }).format(new Date()) + ' WIB';
+    } catch {
+      return new Date().toISOString();
+    }
+  }
+
+  function todayIsoWib() {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric', month: '2-digit', day: '2-digit'
+      }).formatToParts(new Date());
+      const g = (t) => (parts.find(p => p.type === t) || {}).value || '';
+      return `${g('year')}-${g('month')}-${g('day')}`;
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }
+
+  function maskSecretObj(obj, pinKey) {
+    if (!obj || typeof obj !== 'object') return obj;
+    const out = Array.isArray(obj) ? [] : {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k.toLowerCase() === String(pinKey || 'pin').toLowerCase() || /pin|password|token|secret/i.test(k)) {
+        out[k] = v ? '****' : '';
+      } else if (v && typeof v === 'object') {
+        out[k] = maskSecretObj(v, pinKey);
+      } else {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+
+  function redactRawText(text) {
+    let out = String(text ?? '');
+    const pins = [$('pinAdmin').value, $('pinDaftar').value, $('pinNonNakes').value, $('pinNakes').value]
+      .filter(p => p && p.length >= 2);
+    for (const p of pins) {
+      out = out.split(p).join('****');
+    }
+    return out;
+  }
+
+  function truncate(str, max = 3500) {
+    const s = String(str ?? '');
+    return s.length > max ? s.slice(0, max) + `\n... [dipotong ${s.length - max} karakter]` : s;
+  }
+
+  function csvEscape(v) {
+    const s = String(v ?? '').replace(/\r?\n/g, ' ');
+    return /[",;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+
+  function isGasEnv() {
+    return typeof google !== 'undefined' && google && google.script && google.script.run;
+  }
+
+  function getPinByRole(role) {
+    if (role === 'admin') return $('pinAdmin').value.trim();
+    if (role === 'daftar') return $('pinDaftar').value.trim();
+    if (role === 'nonnakes') return $('pinNonNakes').value.trim();
+    if (role === 'nakes') return $('pinNakes').value.trim();
+    return '';
+  }
+
+  /* ====== MANAJEMEN HASIL ====== */
+  function addResult({ category, name, status, latencyMs = null, httpStatus = null, summary, fix = '', request = null, response = null }) {
+    state.results.push({
+      id: 'R-' + (state.results.length + 1),
+      time: nowWib(),
+      category: category || 'Umum',
+      name: name || '-',
+      status: status || 'INFO',
+      latencyMs,
+      httpStatus,
+      summary: redactRawText(summary || ''),
+      fix: redactRawText(fix || ''),
+      request: request ? maskSecretObj(request, $('paramPin').value.trim()) : null,
+      response: response !== null ? redactRawText(typeof response === 'string' ? response : JSON.stringify(response, null, 2)) : null
+    });
+    renderReport();
+  }
+
+  function updateCategoryDropdown() {
+    const sel = $('categoryFilter');
+    const prev = sel.value;
+    const cats = [...new Set(state.results.map(r => r.category))];
+    sel.innerHTML = '<option value="ALL">Semua Modul</option>' +
+      cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    if (cats.includes(prev)) sel.value = prev;
+  }
+
+  function renderReport() {
+    const total = state.results.length;
+    const count = (st) => state.results.filter(r => r.status === st).length;
+    const pass = count('PASS');
+    const warn = count('WARN');
+    const fail = count('FAIL');
+    const skip = count('SKIP');
+    const scored = pass + warn + fail;
+    const pct = scored > 0 ? Math.round(((pass + warn * 0.5) / scored) * 100) : 0;
+
+    const lats = state.results.map(r => r.latencyMs).filter(x => typeof x === 'number' && !Number.isNaN(x));
+    const avgLat = lats.length ? Math.round(lats.reduce((a, b) => a + b, 0) / lats.length) : null;
+
+    $('tabCount').textContent = String(total);
+    $('kpiTotal').textContent = String(total);
+    $('kpiPass').textContent = String(pass);
+    $('kpiWarn').textContent = String(warn);
+    $('kpiFail').textContent = String(fail);
+    $('kpiSkip').textContent = String(skip);
+    $('kpiLatency').textContent = avgLat !== null ? `${avgLat}ms` : '-';
+    $('healthPct').textContent = scored > 0 ? `${pct}%` : '-';
+    $('healthBar').style.width = `${pct}%`;
+    $('healthBar').style.background = fail > 0
+      ? 'linear-gradient(90deg, var(--fail), var(--warn))'
+      : warn > 0
+        ? 'linear-gradient(90deg, var(--warn), var(--pass))'
+        : 'linear-gradient(90deg, var(--accent), var(--pass))';
+
+    const badge = $('globalBadge');
+    badge.className = 'status-pill';
+    if (total === 0) {
+      badge.textContent = 'SIAP UJI';
+    } else if (fail > 0) {
+      badge.textContent = `${fail} GAGAL`;
+      badge.classList.add('fail');
+    } else if (warn > 0) {
+      badge.textContent = `${warn} PERINGATAN`;
+      badge.classList.add('warn');
+    } else if (pass > 0) {
+      badge.textContent = 'SEMUA LOLOS';
+      badge.classList.add('pass');
+    } else {
+      badge.textContent = 'SELESAI';
+    }
+
+    $('reportTimestamp').textContent = total
+      ? `Terakhir diperbarui: ${nowWib()} • ${total} item diperiksa`
+      : 'Belum ada pengujian yang dijalankan.';
+
+    updateCategoryDropdown();
+
+    const filtered = state.results.filter(r => {
+      if (state.filterStatus !== 'ALL' && r.status !== state.filterStatus) return false;
+      if (state.filterCategory !== 'ALL' && r.category !== state.filterCategory) return false;
+      return true;
+    });
+
+    const container = $('resultsContainer');
+    if (!filtered.length) {
+      container.innerHTML = `<div class="callout">${total ? 'Tidak ada hasil sesuai filter yang dipilih.' : 'Belum ada hasil. Jalankan pemeriksaan dari tab <strong>1</strong>, <strong>2</strong>, atau <strong>4</strong>.'}</div>`;
+      return;
+    }
+
+    container.innerHTML = filtered.map(r => {
+      const metaParts = [];
+      if (r.httpStatus !== null) metaParts.push(`HTTP ${r.httpStatus}`);
+      if (r.latencyMs !== null) metaParts.push(`${r.latencyMs} ms`);
+      const hasDetail = r.request || r.response;
+      return `
+        <div class="result-item ${escapeHtml(r.status)}${state.allExpanded ? ' open' : ''}" data-rid="${escapeHtml(r.id)}">
+          <div class="result-head">
+            <div class="result-title">
+              <span class="badge ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span>
+              <span class="tag-ro">${escapeHtml(r.category)}</span>
+              <span>${escapeHtml(r.name)}</span>
+            </div>
+            <div class="result-meta">${escapeHtml(metaParts.join(' • '))}${hasDetail ? ' ▾' : ''}</div>
+          </div>
+          <div class="result-summary">${escapeHtml(r.summary)}</div>
+          ${r.fix ? `<div class="result-fix"><strong>Saran:</strong> ${escapeHtml(r.fix)}</div>` : ''}
+          ${hasDetail ? `
+            <div class="result-detail">
+              ${r.request ? `<div class="small muted"><strong>Request (disamarkan):</strong></div><pre>${escapeHtml(JSON.stringify(r.request, null, 2))}</pre>` : ''}
+              ${r.response ? `<div class="small muted mt-2"><strong>Response / Bukti:</strong></div><pre>${escapeHtml(truncate(r.response, 3500))}</pre>` : ''}
+            </div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
+  /* ====== NAVIGASI & TEMA ====== */
+  function switchTab(tabId) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === tabId));
+  }
+
+  function initTheme() {
+    const saved = localStorage.getItem('posyandu_diag_theme');
+    if (saved === 'light' || saved === 'dark') {
+      document.documentElement.setAttribute('data-theme', saved);
+    }
+  }
+
+  /* ====== TABEL ACTION ====== */
+  function renderActionTable() {
+    const tb = $('actionTableBody');
+    tb.innerHTML = state.actions.map((row, i) => `
+      <tr data-idx="${i}">
+        <td><input type="checkbox" class="act-enabled" ${row.enabled ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--accent);" /></td>
+        <td><input type="text" class="act-name mono" value="${escapeHtml(row.action)}" style="min-height:34px;padding:4px 7px;font-size:0.78rem;" /></td>
+        <td><input type="text" class="act-cat" value="${escapeHtml(row.category)}" style="min-height:34px;padding:4px 7px;font-size:0.78rem;" /></td>
+        <td>
+          <select class="act-method" style="min-height:34px;padding:4px 6px;font-size:0.76rem;">
+            <option value="AUTO" ${row.method === 'AUTO' ? 'selected' : ''}>AUTO</option>
+            <option value="GET" ${row.method === 'GET' ? 'selected' : ''}>GET</option>
+            <option value="POST" ${row.method === 'POST' ? 'selected' : ''}>POST</option>
+          </select>
+        </td>
+        <td>
+          <select class="act-role" style="min-height:34px;padding:4px 6px;font-size:0.76rem;">
+            <option value="NONE" ${row.role === 'NONE' ? 'selected' : ''}>Tanpa PIN</option>
+            <option value="admin" ${row.role === 'admin' ? 'selected' : ''}>Admin</option>
+            <option value="daftar" ${row.role === 'daftar' ? 'selected' : ''}>Pendaftaran</option>
+            <option value="nonnakes" ${row.role === 'nonnakes' ? 'selected' : ''}>Non-Nakes</option>
+            <option value="nakes" ${row.role === 'nakes' ? 'selected' : ''}>Nakes</option>
+          </select>
+        </td>
+        <td><button type="button" class="sm act-write-toggle ${row.write ? 'tag-rw' : 'tag-ro'}" style="min-height:28px;border:none;">${row.write ? 'MUTASI' : 'BACA'}</button></td>
+        <td><input type="text" class="act-extra mono" value="${escapeHtml(row.extra || '{}')}" style="min-height:34px;padding:4px 7px;font-size:0.74rem;" /></td>
+        <td><button type="button" class="sm danger act-del" style="min-height:30px;padding:2px 8px;">✕</button></td>
+      </tr>
+    `).join('');
+  }
+
+  function syncActionsFromDom() {
+    const rows = document.querySelectorAll('#actionTableBody tr');
+    const next = [];
+    rows.forEach(tr => {
+      const idx = Number(tr.dataset.idx);
+      const old = state.actions[idx] || {};
+      next.push({
+        enabled: tr.querySelector('.act-enabled').checked,
+        action: tr.querySelector('.act-name').value.trim(),
+        category: tr.querySelector('.act-cat').value.trim() || 'Action',
+        method: tr.querySelector('.act-method').value,
+        role: tr.querySelector('.act-role').value,
+        write: Boolean(old.write),
+        extra: tr.querySelector('.act-extra').value.trim() || '{}'
+      });
+    });
+    state.actions = next.filter(a => a.action.length > 0);
+  }
+
+  function saveConfig() {
+    syncActionsFromDom();
+    const cfg = {
+      webAppUrl: $('webAppUrl').value.trim(),
+      httpMode: $('httpMode').value,
+      timeoutMs: Number($('timeoutMs').value) || 15000,
+      defaultPosyandu: $('defaultPosyandu').value.trim(),
+      expectedVersion: $('expectedVersion').value.trim(),
+      paramAction: $('paramAction').value.trim(),
+      paramPin: $('paramPin').value.trim(),
+      paramRole: $('paramRole').value.trim(),
+      paramPosyandu: $('paramPosyandu').value.trim(),
+      paramTanggal: $('paramTanggal').value.trim(),
+      paramPayload: $('paramPayload').value,
+      actions: state.actions
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+      toast('Konfigurasi disimpan (tanpa menyimpan PIN).');
+    } catch {
+      toast('Gagal menyimpan ke localStorage (kuota penuh / mode privat).');
+    }
+  }
+
+  function loadConfig() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const cfg = JSON.parse(raw);
+      if (cfg.webAppUrl) $('webAppUrl').value = cfg.webAppUrl;
+      if (cfg.httpMode) $('httpMode').value = cfg.httpMode;
+      if (cfg.timeoutMs) $('timeoutMs').value = cfg.timeoutMs;
+      if (cfg.defaultPosyandu) $('defaultPosyandu').value = cfg.defaultPosyandu;
+      if (cfg.expectedVersion) $('expectedVersion').value = cfg.expectedVersion;
+      if (cfg.paramAction) $('paramAction').value = cfg.paramAction;
+      if (cfg.paramPin) $('paramPin').value = cfg.paramPin;
+      if (cfg.paramRole) $('paramRole').value = cfg.paramRole;
+      if (cfg.paramPosyandu) $('paramPosyandu').value = cfg.paramPosyandu;
+      if (cfg.paramTanggal) $('paramTanggal').value = cfg.paramTanggal;
+      if (cfg.paramPayload) $('paramPayload').value = cfg.paramPayload;
+      if (Array.isArray(cfg.actions) && cfg.actions.length) state.actions = cfg.actions;
+    } catch {}
+  }
+
+  /* ====== EKSEKUSI HTTP / GAS ====== */
+  function buildPayload(actionName, role, pinVal, extraObj = {}) {
+    const kAction = $('paramAction').value.trim() || 'action';
+    const kPin = $('paramPin').value.trim() || 'pin';
+    const kRole = $('paramRole').value.trim() || 'role';
+    const kPsy = $('paramPosyandu').value.trim() || 'posyandu_id';
+    const kTgl = $('paramTanggal').value.trim() || 'tanggal';
+    const payloadMode = $('paramPayload').value;
+
+    const baseData = {
+      [kPsy]: $('defaultPosyandu').value.trim() || 'PSY-01',
+      [kTgl]: $('defaultTanggal').value || todayIsoWib(),
+      ...extraObj
+    };
+
+    const req = { [kAction]: actionName };
+    if (role && role !== 'NONE') req[kRole] = role;
+    if (pinVal) req[kPin] = pinVal;
+
+    if (payloadMode === 'nested') {
+      req.data = baseData;
+    } else {
+      Object.assign(req, baseData);
+    }
+    return req;
+  }
+
+  async function sendOnce(url, method, payload, timeoutMs) {
+    const t0 = performance.now();
+    if (method === 'gas_run') {
+      if (!isGasEnv()) {
+        throw new Error('Lingkungan google.script.run tidak tersedia (buka file ini lewat HtmlService Apps Script).');
+      }
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`Timeout setelah ${timeoutMs} ms`)), timeoutMs);
+        const runner = google.script.run
+          .withSuccessHandler(res => {
+            clearTimeout(timer);
+            const raw = typeof res === 'string' ? res : JSON.stringify(res);
+            let json = null;
+            try { json = typeof res === 'object' ? res : JSON.parse(raw); } catch {}
+            resolve({ ok: true, httpStatus: 200, latencyMs: Math.round(performance.now() - t0), text: raw, json, methodUsed: 'gas_run' });
+          })
+          .withFailureHandler(err => {
+            clearTimeout(timer);
+            reject(err);
+          });
+        if (typeof runner.apiHandler === 'function') {
+          runner.apiHandler(payload);
+        } else if (typeof runner.doPost === 'function') {
+          runner.doPost({ postData: { contents: JSON.stringify(payload) } });
+        } else {
+          clearTimeout(timer);
+          reject(new Error('Fungsi apiHandler() tidak ditemukan pada google.script.run.'));
+        }
+      });
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      let target = url;
+      let fetchOpts = { method: 'GET', redirect: 'follow', signal: controller.signal, cache: 'no-store' };
+
+      if (method === 'GET') {
+        const qs = new URLSearchParams();
+        Object.entries(payload).forEach(([k, v]) => {
+          qs.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''));
+        });
+        target = url + (url.includes('?') ? '&' : '?') + qs.toString();
+      } else if (method === 'post_form') {
+        const form = new URLSearchParams();
+        Object.entries(payload).forEach(([k, v]) => {
+          form.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''));
+        });
+        fetchOpts = {
+          method: 'POST',
+          redirect: 'follow',
+          signal: controller.signal,
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: form.toString()
+        };
+      } else {
+        // post_text — paling aman untuk Apps Script tanpa CORS preflight OPTIONS
+        fetchOpts = {
+          method: 'POST',
+          redirect: 'follow',
+          signal: controller.signal,
+          cache: 'no-store',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        };
+      }
+
+      const res = await fetch(target, fetchOpts);
+      const text = await res.text();
+      let json = null;
+      try { json = JSON.parse(text); } catch {}
+      return {
+        ok: res.ok,
+        httpStatus: res.status,
+        latencyMs: Math.round(performance.now() - t0),
+        text,
+        json,
+        finalUrl: res.url || url,
+        methodUsed: method
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function callBackend(url, preferredMode, actionMethod, payload, timeoutMs) {
+    let mode = preferredMode;
+    if (mode === 'auto') {
+      if (isGasEnv()) return await sendOnce(url, 'gas_run', payload, timeoutMs);
+      if (actionMethod === 'POST') return await sendOnce(url, 'post_text', payload, timeoutMs);
+      if (actionMethod === 'GET') return await sendOnce(url, 'GET', payload, timeoutMs);
+      const first = await sendOnce(url, 'GET', payload, timeoutMs);
+      // Jika GET tidak mengembalikan JSON atau error "method/action not found", fallback POST text/plain
+      if (!first.json || isActionMissingResponse(first.json, first.text)) {
+        try {
+          const second = await sendOnce(url, 'post_text', payload, timeoutMs);
+          if (second.json && !isActionMissingResponse(second.json, second.text)) return second;
+        } catch {}
+      }
+      return first;
+    }
+    if (mode === 'post_text') return await sendOnce(url, 'post_text', payload, timeoutMs);
+    if (mode === 'post_form') return await sendOnce(url, 'post_form', payload, timeoutMs);
+    if (mode === 'get') return await sendOnce(url, 'GET', payload, timeoutMs);
+    return await sendOnce(url, 'gas_run', payload, timeoutMs);
+  }
+
+  function isLoginHtml(text) {
+    return /accounts\.google\.com|ServiceLogin|Sign in - Google/i.test(text || '');
+  }
+
+  function isGasErrorHtml(text) {
+    return /<!DOCTYPE html|<html/i.test(text || '') && /Exception|Script function not found|doGet|doPost|Google Drive/i.test(text || '');
+  }
+
+  function isActionMissingResponse(json, text) {
+    const msg = json ? JSON.stringify(json) : String(text || '');
+    return /unknown action|action not found|invalid action|aksi tidak dikenal|tidak ditemukan|tidak valid|unsupported action/i.test(msg);
+  }
+
+  function isAuthRejected(json, text) {
+    const msg = json ? JSON.stringify(json) : String(text || '');
+    if (json && (json.pin_valid === false || json.authorized === false)) return true;
+    return /pin salah|pin invalid|wrong pin|unauthorized|forbidden|akses ditolak|otentikasi gagal|invalid pin|token tidak valid/i.test(msg);
+  }
+
+  function classifyApiResponse(res) {
+    if (isLoginHtml(res.text)) {
+      return {
+        status: 'FAIL',
+        summary: 'Terarah ke halaman login Google (bukan respons JSON).',
+        fix: 'Buka Deploy → Manage deployments → ubah "Who has access" menjadi "Anyone", lalu Deploy ulang.'
+      };
+    }
+    if (!res.json && isGasErrorHtml(res.text)) {
+      return {
+        status: 'FAIL',
+        summary: 'Backend mengembalikan HTML error Apps Script, bukan JSON.',
+        fix: 'Periksa log Eksekusi di Apps Script Editor (View → Executions) dan pastikan doGet/doPost membungkus error dengan try/catch lalu mengembalikan ContentService JSON.'
+      };
+    }
+    if (!res.json) {
+      return {
+        status: 'WARN',
+        summary: `Respons bukan JSON valid (HTTP ${res.httpStatus}, panjang ${res.text.length} karakter).`,
+        fix: 'Jika endpoint ini menampilkan HTML antarmuka Web App (bukan API JSON), gunakan URL API khusus atau tambahkan parameter action/JSON handler seperti pada Tab 6.'
+      };
+    }
+    const j = res.json;
+    const explicitFail = j.ok === false || j.success === false || String(j.status || '').toLowerCase() === 'error';
+    if (explicitFail) {
+      if (isAuthRejected(j, res.text)) {
+        return {
+          status: 'FAIL',
+          summary: `Akses/PIN ditolak oleh backend: ${j.message || j.error || 'Unauthorized'}`,
+          fix: 'Periksa kecocokan PIN untuk peran ini dan pastikan nama key parameter PIN sesuai Code.gs (misal "pin" vs "password").'
+        };
+      }
+      if (isActionMissingResponse(j, res.text)) {
+        return {
+          status: 'SKIP',
+          summary: `Action tidak terdaftar di backend: ${j.message || j.error || 'Unknown action'}`,
+          fix: 'Jika aplikasi memakai nama action lain, edit di tabel Action atau ekstrak otomatis lewat Tab 3 (Analisis Kode .gs).'
+        };
+      }
+      return {
+        status: 'FAIL',
+        summary: `Backend mengembalikan status gagal: ${j.message || j.error || JSON.stringify(j).slice(0, 140)}`,
+        fix: 'Cek payload tambahan dan detail respons JSON.'
+      };
+    }
+    if (j.ok === true || j.success === true || String(j.status || '').toLowerCase() === 'ok' || res.httpStatus === 200) {
+      return {
+        status: 'PASS',
+        summary: `Berhasil (${res.methodUsed.toUpperCase()}, HTTP ${res.httpStatus}, ${res.latencyMs} ms). JSON valid diterima.`,
+        fix: ''
+      };
+    }
+    return {
+      status: 'WARN',
+      summary: `HTTP ${res.httpStatus} dengan struktur JSON tidak standar.`,
+      fix: 'Disarankan selalu menyertakan field { ok: true/false, message, data } pada respons Apps Script.'
+    };
+  }
+
+  /* ====== RUNNER TAB 1: API, PIN & ACTION ====== */
+  async function runApiSuite() {
+    syncActionsFromDom();
+    const url = $('webAppUrl').value.trim();
+    const mode = $('httpMode').value;
+    const timeoutMs = Math.max(2000, Number($('timeoutMs').value) || 15000);
+    const enableWrite = $('chkEnableWrite').checked;
+    const expectedVer = $('expectedVersion').value.trim();
+
+    if (mode !== 'gas_run' && !url) {
+      addResult({
+        category: 'Koneksi',
+        name: 'Validasi URL Web App',
+        status: 'FAIL',
+        summary: 'URL Web App Google Apps Script belum diisi.',
+        fix: 'Isi URL berakhiran /exec di Tab 1, atau gunakan Tab 2 (Audit Database v3) & Tab 3 (Analisis Kode .gs) secara offline.'
+      });
+      toast('Isi URL Web App (/exec) terlebih dahulu.');
+      return;
+    }
+
+    if (url && !/^https:\/\/script\.google(usercontent)?\.com\//i.test(url)) {
+      addResult({
+        category: 'Koneksi',
+        name: 'Peringatan Format URL',
+        status: 'WARN',
+        summary: `URL bukan domain script.google.com: ${url}`,
+        fix: 'Pastikan URL adalah endpoint Web App Apps Script (/exec) atau proxy API yang benar.'
+      });
+    }
+
+    $('btnRunApi').disabled = true;
+    $('btnRunAll').disabled = true;
+    try {
+      // 1. Cek konektivitas dasar URL (tanpa action / GET polos)
+      try {
+        const baseRes = await sendOnce(url, mode === 'gas_run' ? 'gas_run' : 'GET', {}, timeoutMs);
+        if (isLoginHtml(baseRes.text)) {
+          addResult({
+            category: 'Koneksi',
+            name: 'Akses Endpoint Dasar',
+            status: 'FAIL',
+            latencyMs: baseRes.latencyMs,
+            httpStatus: baseRes.httpStatus,
+            summary: 'Endpoint mengarahkan ke halaman login Google. Web App belum dibuka untuk publik/API.',
+            fix: 'Set "Who has access" ke "Anyone" pada deployment Apps Script.',
+            response: baseRes.text.slice(0, 600)
+          });
+        } else {
+          addResult({
+            category: 'Koneksi',
+            name: 'Akses Endpoint Dasar',
+            status: baseRes.ok ? 'PASS' : 'WARN',
+            latencyMs: baseRes.latencyMs,
+            httpStatus: baseRes.httpStatus,
+            summary: baseRes.json
+              ? `Terhubung (${baseRes.latencyMs} ms). Endpoint langsung membalas JSON.`
+              : `Terhubung (${baseRes.latencyMs} ms). Endpoint membalas ${baseRes.text.length} karakter (kemungkinan HTML Web App).`,
+            response: baseRes.text.slice(0, 800)
+          });
+        }
+      } catch (err) {
+        addResult({
+          category: 'Koneksi',
+          name: 'Akses Endpoint Dasar',
+          status: 'FAIL',
+          summary: `Gagal terhubung (kemungkinan CORS, offline, atau timeout): ${err.message || err}`,
+          fix: 'Cek koneksi internet, pastikan URL diakhiri /exec (bukan /dev), dan periksa apakah deployment memakai akses "Anyone".'
+        });
+      }
+
+      // 2. Uji setiap action terpilih
+      const activeActions = state.actions.filter(a => a.enabled);
+      if (!activeActions.length) {
+        addResult({
+          category: 'Action',
+          name: 'Daftar Action',
+          status: 'SKIP',
+          summary: 'Tidak ada action yang dicentang untuk diuji.'
+        });
+      }
+
+      for (const item of activeActions) {
+        if (item.write && !enableWrite) {
+          addResult({
+            category: item.category,
+            name: `Action: ${item.action} (Mutasi)`,
+            status: 'SKIP',
+            summary: 'Dilewati karena "Aktifkan Uji Mutasi / Tulis" tidak dicentang (aman untuk DB produksi).'
+          });
+          continue;
+        }
+
+        let extraObj = {};
+        try {
+          extraObj = item.extra ? JSON.parse(item.extra) : {};
+        } catch (e) {
+          addResult({
+            category: item.category,
+            name: `Action: ${item.action}`,
+            status: 'FAIL',
+            summary: `Payload JSON tambahan tidak valid: ${e.message}`
+          });
+          continue;
+        }
+
+        const pinVal = item.role === 'NONE' ? '' : getPinByRole(item.role);
+        if (item.role !== 'NONE' && !pinVal && ['PIN'].includes(item.category.toUpperCase())) {
+          addResult({
+            category: item.category,
+            name: `Action: ${item.action} (${item.role})`,
+            status: 'SKIP',
+            summary: `Dilewati karena PIN untuk peran "${item.role}" belum diisi.`
+          });
+          continue;
+        }
+
+        const payload = buildPayload(item.action, item.role, pinVal, extraObj);
+        try {
+          const res = await callBackend(url, mode, item.method, payload, timeoutMs);
+          const verdict = classifyApiResponse(res);
+
+          // Pemeriksaan tambahan jika response dari endpoint diagnostik berisi info versi & skema
+          if (verdict.status === 'PASS' && res.json && res.json.versions && expectedVer) {
+            const av = res.json.versions.app_version;
+            const dv = res.json.versions.db_schema_version;
+            if (av && av !== expectedVer) {
+              addResult({
+                category: 'Database',
+                name: 'Kecocokan app_version',
+                status: 'WARN',
+                summary: `app_version di DB (${av}) berbeda dengan target (${expectedVer}).`,
+                fix: 'Pastikan script upgrade dan deployment terbaru sudah sinkron.'
+              });
+            } else if (av === expectedVer) {
+              addResult({
+                category: 'Database',
+                name: 'Kecocokan app_version & db_schema_version',
+                status: (dv === expectedVer) ? 'PASS' : 'WARN',
+                summary: `app_version = ${av}, db_schema_version = ${dv || '(kosong)'}.`
+              });
+            }
+          }
+          if (verdict.status === 'PASS' && res.json && res.json.schema) {
+            const missingAll = Object.entries(res.json.schema)
+              .filter(([, info]) => !info.exists || (info.missingCols && info.missingCols.length > 0));
+            if (missingAll.length) {
+              addResult({
+                category: 'Database',
+                name: 'Kelengkapan Skema via API Diagnostik',
+                status: 'FAIL',
+                summary: `Ada tab/kolom kurang: ${missingAll.map(([t, inf]) => !inf.exists ? `${t} (TAB HILANG)` : `${t} (kurang: ${inf.missingCols.join(',')})`).join(' | ')}`,
+                fix: 'Jalankan fungsi upgrade skema database di Apps Script.'
+              });
+            } else {
+              addResult({
+                category: 'Database',
+                name: 'Kelengkapan Skema via API Diagnostik',
+                status: 'PASS',
+                summary: 'Semua 5 tab inti (posyandu, peserta, kunjungan, pengaturan, audit_log) & seluruh kolom v3.3.2000 lengkap.',
+                response: res.json.schema
+              });
+            }
+          }
+
+          // Peringatan khusus jika action ping/health lolos lambat > 3000 ms
+          let finalStatus = verdict.status;
+          let extraWarn = '';
+          if (finalStatus === 'PASS' && res.latencyMs > 3500) {
+            extraWarn = ` (Perhatian: latensi tinggi ${res.latencyMs} ms — pertimbangkan caching CacheService.)`;
+          }
+
+          addResult({
+            category: item.category,
+            name: `Action: ${item.action}${item.role !== 'NONE' ? ' [' + item.role + ']' : ''}`,
+            status: finalStatus,
+            latencyMs: res.latencyMs,
+            httpStatus: res.httpStatus,
+            summary: verdict.summary + extraWarn,
+            fix: verdict.fix,
+            request: payload,
+            response: res.json || res.text
+          });
+        } catch (err) {
+          addResult({
+            category: item.category,
+            name: `Action: ${item.action}`,
+            status: 'FAIL',
+            summary: `Request gagal/timeout: ${err.name === 'AbortError' ? 'Timeout melebihi ' + timeoutMs + ' ms' : (err.message || err)}`,
+            fix: 'Periksa CORS, koneksi, atau naikkan batas waktu timeout.',
+            request: payload
+          });
+        }
+      }
+
+      // 3. Uji PIN untuk setiap peran yang diisi (menggunakan verifyPin / login / diagnostik jika ada)
+      const roleList = [
+        { role: 'admin', label: 'Admin', val: $('pinAdmin').value.trim() },
+        { role: 'daftar', label: 'Pendaftaran / Kader', val: $('pinDaftar').value.trim() },
+        { role: 'nonnakes', label: 'Non-Nakes', val: $('pinNonNakes').value.trim() },
+        { role: 'nakes', label: 'Nakes', val: $('pinNakes').value.trim() }
+      ].filter(r => r.val.length > 0);
+
+      const authProbe = (state.actions.find(a => a.enabled && /verifyPin|login|checkPin|diagnostik/i.test(a.action)) || {}).action || 'verifyPin';
+      if (roleList.length) {
+        for (const r of roleList) {
+          const pl = buildPayload(authProbe, r.role, r.val, {});
+          try {
+            const res = await callBackend(url, mode, 'AUTO', pl, timeoutMs);
+            if (!res.json) {
+              addResult({
+                category: 'PIN',
+                name: `Verifikasi PIN ${r.label} (${authProbe})`,
+                status: 'WARN',
+                latencyMs: res.latencyMs,
+                httpStatus: res.httpStatus,
+                summary: 'Backend tidak mengembalikan JSON untuk uji PIN.',
+                fix: 'Sesuaikan nama action verifikasi PIN di tabel atau cek lewat Tab 3 (Analisis Kode .gs).',
+                request: pl,
+                response: res.text.slice(0, 600)
+              });
+            } else if (isActionMissingResponse(res.json, res.text)) {
+              addResult({
+                category: 'PIN',
+                name: `Verifikasi PIN ${r.label} (${authProbe})`,
+                status: 'SKIP',
+                latencyMs: res.latencyMs,
+                summary: `Action "${authProbe}" tidak dikenal backend; sesuaikan nama action auth Anda.`,
+                request: pl,
+                response: res.json
+              });
+            } else if (res.json.ok === true || res.json.pin_valid === true || res.json.authorized === true) {
+              addResult({
+                category: 'PIN',
+                name: `Verifikasi PIN ${r.label} (${authProbe})`,
+                status: 'PASS',
+                latencyMs: res.latencyMs,
+                httpStatus: res.httpStatus,
+                summary: `PIN peran ${r.label} diterima oleh backend.`,
+                request: pl,
+                response: res.json
+              });
+            } else if (isAuthRejected(res.json, res.text)) {
+              addResult({
+                category: 'PIN',
+                name: `Verifikasi PIN ${r.label} (${authProbe})`,
+                status: 'FAIL',
+                latencyMs: res.latencyMs,
+                httpStatus: res.httpStatus,
+                summary: `PIN peran ${r.label} DITOLAK backend.`,
+                fix: 'Pastikan PIN sesuai Script Properties / konfigurasi backend.',
+                request: pl,
+                response: res.json
+              });
+            } else {
+              addResult({
+                category: 'PIN',
+                name: `Verifikasi PIN ${r.label} (${authProbe})`,
+                status: 'WARN',
+                latencyMs: res.latencyMs,
+                summary: 'Respons diterima, tetapi field ok/pin_valid tidak eksplisit.',
+                request: pl,
+                response: res.json
+              });
+            }
+          } catch (err) {
+            addResult({
+              category: 'PIN',
+              name: `Verifikasi PIN ${r.label}`,
+              status: 'FAIL',
+              summary: `Gagal mengirim uji PIN: ${err.message || err}`
+            });
+          }
+        }
+      }
+
+      // 4. Negative Test: PIN salah harus ditolak!
+      if ($('chkNegativePin').checked) {
+        const pl = buildPayload(authProbe, 'admin', '000000_SALAH', {});
+        try {
+          const res = await callBackend(url, mode, 'AUTO', pl, timeoutMs);
+          if (res.json && isAuthRejected(res.json, res.text)) {
+            addResult({
+              category: 'PIN & Keamanan',
+              name: 'Uji Penolakan PIN Salah (Negative Test)',
+              status: 'PASS',
+              latencyMs: res.latencyMs,
+              httpStatus: res.httpStatus,
+              summary: 'Bagus! Backend menolak PIN palsu dengan benar.',
+              request: pl,
+              response: res.json
+            });
+          } else if (res.json && (res.json.ok === true || res.json.pin_valid === true)) {
+            addResult({
+              category: 'PIN & Keamanan',
+              name: 'Uji Penolakan PIN Salah (Negative Test)',
+              status: 'FAIL',
+              latencyMs: res.latencyMs,
+              httpStatus: res.httpStatus,
+              summary: 'KRITIS: Backend MENERIMA PIN salah! Proteksi PIN mungkin bocor atau belum aktif.',
+              fix: 'Wajib validasi PIN di server (Apps Script) sebelum mengeksekusi action.',
+              request: pl,
+              response: res.json
+            });
+          } else if (res.json && isActionMissingResponse(res.json, res.text)) {
+            addResult({
+              category: 'PIN & Keamanan',
+              name: 'Uji Penolakan PIN Salah (Negative Test)',
+              status: 'SKIP',
+              summary: `Action "${authProbe}" tidak ada; jalankan uji ini pada action auth asli Anda.`,
+              request: pl,
+              response: res.json
+            });
+          } else {
+            addResult({
+              category: 'PIN & Keamanan',
+              name: 'Uji Penolakan PIN Salah (Negative Test)',
+              status: 'WARN',
+              summary: 'Respons uji PIN salah belum dapat dipastikan apakah ditolak atau tidak.',
+              request: pl,
+              response: res.json || res.text.slice(0, 600)
+            });
+          }
+        } catch (err) {
+          addResult({
+            category: 'PIN & Keamanan',
+            name: 'Uji Penolakan PIN Salah (Negative Test)',
+            status: 'WARN',
+            summary: `Tidak dapat menyelesaikan uji PIN salah: ${err.message || err}`
+          });
+        }
+      }
+
+      // 5. Negative Test: Action tak dikenal
+      if ($('chkUnknownAction').checked) {
+        const fakeAction = 'aksi_tidak_valid_cek_999';
+        const pl = buildPayload(fakeAction, 'NONE', '', {});
+        try {
+          const res = await callBackend(url, mode, 'AUTO', pl, timeoutMs);
+          if (res.json && (res.json.ok === false || res.json.success === false || isActionMissingResponse(res.json, res.text))) {
+            addResult({
+              category: 'Action',
+              name: 'Penanganan Action Tak Dikenal (Negative Test)',
+              status: 'PASS',
+              latencyMs: res.latencyMs,
+              httpStatus: res.httpStatus,
+              summary: 'Bagus! Action tak dikenal ditangani rapi dengan JSON error.',
+              request: pl,
+              response: res.json
+            });
+          } else if (!res.json && isGasErrorHtml(res.text)) {
+            addResult({
+              category: 'Action',
+              name: 'Penanganan Action Tak Dikenal (Negative Test)',
+              status: 'FAIL',
+              summary: 'Action tak dikenal menyebabkan crash HTML Apps Script.',
+              fix: 'Tambahkan default branch pada switch(action) dan try/catch global.'
+            });
+          } else {
+            addResult({
+              category: 'Action',
+              name: 'Penanganan Action Tak Dikenal (Negative Test)',
+              status: 'WARN',
+              summary: 'Respons untuk action tak dikenal tidak menandakan ok:false / error yang jelas.',
+              request: pl,
+              response: res.json || res.text.slice(0, 500)
+            });
+          }
+        } catch (err) {
+          addResult({
+            category: 'Action',
+            name: 'Penanganan Action Tak Dikenal (Negative Test)',
+            status: 'WARN',
+            summary: `Uji action tak dikenal gagal jaringan: ${err.message || err}`
+          });
+        }
+      }
+
+      toast('Pengujian API, PIN & Action selesai.');
+    } finally {
+      $('btnRunApi').disabled = false;
+      $('btnRunAll').disabled = false;
+    }
+  }
+
+  /* ====== PARSER CSV/TSV & AUDIT DATABASE V3 ====== */
+  function parseDelimited(text) {
+    const clean = String(text || '').replace(/^\uFEFF/, '').trim();
+    if (!clean) return { headers: [], rows: [] };
+    const firstLine = clean.split(/\r?\n/)[0];
+    const delim = firstLine.includes('\t') ? '\t' : (firstLine.split(';').length > firstLine.split(',').length ? ';' : ',');
+
+    const rows = [];
+    let cur = [];
+    let field = '';
+    let inQuotes = false;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (clean[i + 1] === '"') { field += '"'; i++; }
+          else { inQuotes = false; }
+        } else {
+          field += ch;
+        }
+      } else {
+        if (ch === '"') inQuotes = true;
+        else if (ch === delim) { cur.push(field); field = ''; }
+        else if (ch === '\n' || ch === '\r') {
+          if (ch === '\r' && clean[i + 1] === '\n') i++;
+          cur.push(field);
+          if (cur.some(c => c.trim() !== '')) rows.push(cur);
+          cur = []; field = '';
+        } else {
+          field += ch;
+        }
+      }
+    }
+    cur.push(field);
+    if (cur.some(c => c.trim() !== '')) rows.push(cur);
+    if (!rows.length) return { headers: [], rows: [] };
+
+    const headers = rows[0].map(h => h.trim());
+    const objs = rows.slice(1).map(r => {
+      const o = {};
+      headers.forEach((h, i) => { o[h] = (r[i] ?? '').trim(); });
+      return o;
+    });
+    return { headers, rows: objs };
+  }
+
+  function objectArrayToTsv(arr, cols) {
+    if (!Array.isArray(arr) || !arr.length) return '';
+    const keys = cols && cols.length ? cols : [...new Set(arr.flatMap(o => Object.keys(o)))];
+    const lines = [keys.join('\t')];
+    for (const row of arr) {
+      lines.push(keys.map(k => String(row[k] ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t'));
+    }
+    return lines.join('\n');
+  }
+
+  function collectDbTables() {
+    const rawMap = {
+      posyandu: $('rawPosyandu').value,
+      peserta: $('rawPeserta').value,
+      kunjungan: $('rawKunjungan').value,
+      pengaturan: $('rawPengaturan').value,
+      audit_log: $('rawAuditLog').value
+    };
+    const parsed = {};
+    for (const [k, v] of Object.entries(rawMap)) {
+      parsed[k] = parseDelimited(v);
+    }
+    const sheetNames = $('rawSheetNames').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    return { parsed, sheetNames };
+  }
+
+  function runDbAuditSuite() {
+    const { parsed, sheetNames } = collectDbTables();
+    const expectedVer = $('expectedVersion').value.trim() || '3.3.2000';
+    const hasAny = Object.values(parsed).some(p => p.headers.length > 0) || sheetNames.length > 0;
+    if (!hasAny) {
+      addResult({
+        category: 'Audit DB',
+        name: 'Input Data Database Kosong',
+        status: 'SKIP',
+        summary: 'Belum ada data CSV/TSV/JSON yang dimasukkan di Tab 2.',
+        fix: 'Upload ekspor .json/.csv atau klik "Muat Contoh Simulasi" untuk mencoba.'
+      });
+      toast('Masukkan data DB terlebih dahulu di Tab 2.');
+      return;
+    }
+
+    // 1. Cek kelengkapan header setiap tab
+    for (const [tab, reqCols] of Object.entries(SCHEMA_V3)) {
+      const p = parsed[tab];
+      if (!p.headers.length) {
+        addResult({
+          category: 'Audit DB',
+          name: `Skema Tab: ${tab}`,
+          status: 'SKIP',
+          summary: `Data tab "${tab}" tidak ditempel/diupload.`
+        });
+        continue;
+      }
+      const missing = reqCols.filter(c => !p.headers.includes(c));
+      const extra = p.headers.filter(c => !reqCols.includes(c));
+      if (missing.length) {
+        addResult({
+          category: 'Audit DB',
+          name: `Skema Tab: ${tab}`,
+          status: 'FAIL',
+          summary: `Ditemukan ${p.headers.length} kolom, kurang ${missing.length} kolom wajib: ${missing.join(', ')}`,
+          fix: 'Jalankan skrip upgrade skema ke versi ' + expectedVer + ' atau perbaiki nama header tab.'
+        });
+      } else {
+        addResult({
+          category: 'Audit DB',
+          name: `Skema Tab: ${tab}`,
+          status: extra.length ? 'WARN' : 'PASS',
+          summary: `Header lengkap (${reqCols.length}/${reqCols.length} kolom wajib), total ${p.rows.length} baris.` +
+            (extra.length ? ` Kolom tambahan terdeteksi: ${extra.join(', ')}.` : '')
+        });
+      }
+    }
+
+    // 2. Cek versi pada pengaturan
+    if (parsed.pengaturan.rows.length) {
+      const cfg = {};
+      parsed.pengaturan.rows.forEach(r => { if (r.key) cfg[r.key] = r.value; });
+      const av = cfg.app_version || '';
+      const dv = cfg.db_schema_version || '';
+      const okVer = av === expectedVer && dv === expectedVer;
+      addResult({
+        category: 'Audit DB',
+        name: 'Sinkronisasi Versi (pengaturan)',
+        status: okVer ? 'PASS' : 'WARN',
+        summary: `app_version="${av || '-'}" | db_schema_version="${dv || '-'}" | last_upgrade_at="${cfg.last_upgrade_at || '-'}" (Target: ${expectedVer}).`,
+        fix: okVer ? '' : 'Pastikan upgrade DB dan kode Web App berada pada versi yang sama.'
+      });
+    }
+
+    // 3. Audit Posyandu
+    const psyIds = new Set();
+    if (parsed.posyandu.rows.length) {
+      let placeholderCount = 0;
+      let emptyMeta = 0;
+      parsed.posyandu.rows.forEach(r => {
+        if (r.id) psyIds.add(r.id);
+        if (/contoh lokasi|silakan edit/i.test(r.alamat || '')) placeholderCount++;
+        if (!r.kelurahan || !r.kecamatan || !r.updated_at) emptyMeta++;
+      });
+      if (placeholderCount > 0) {
+        addResult({
+          category: 'Audit DB',
+          name: 'Data Contoh di Tab posyandu',
+          status: 'WARN',
+          summary: `Terdapat ${placeholderCount} unit posyandu yang masih memuat teks alamat contoh.`,
+          fix: 'Perbarui alamat asli melalui menu Admin sebelum operasional.'
+        });
+      }
+      if (emptyMeta > 0) {
+        addResult({
+          category: 'Audit DB',
+          name: 'Kolom v3 Tab posyandu',
+          status: 'WARN',
+          summary: `${emptyMeta} baris posyandu belum memiliki kelurahan / kecamatan / updated_at.`,
+          fix: 'Lengkapi metadata wilayah untuk kemudahan rekap lintas kelurahan.'
+        });
+      } else {
+        addResult({
+          category: 'Audit DB',
+          name: 'Kelengkapan Data posyandu',
+          status: 'PASS',
+          summary: `Semua ${parsed.posyandu.rows.length} baris posyandu memiliki metadata wilayah lengkap.`
+        });
+      }
+    }
+
+    // 4. Audit Peserta
+    const pesertaIds = new Set();
+    if (parsed.peserta.rows.length) {
+      let badNik = 0, dummyNik = 0, missingAsal = 0;
+      const nikCounts = {};
+      parsed.peserta.rows.forEach(r => {
+        if (r.id) pesertaIds.add(r.id);
+        const nik = String(r.nik || '').replace(/\D/g, '');
+        if (nik.length !== 16) badNik++;
+        if (/^1234567890|^0+$|^9+$/.test(nik)) dummyNik++;
+        if (nik) nikCounts[nik] = (nikCounts[nik] || 0) + 1;
+        if (!r.posyandu_asal_id) missingAsal++;
+      });
+      const dupNiks = Object.entries(nikCounts).filter(([, c]) => c > 1);
+      if (badNik > 0) {
+        addResult({
+          category: 'Audit DB',
+          name: 'Format NIK Peserta (16 digit)',
+          status: 'FAIL',
+          summary: `${badNik} peserta memiliki panjang NIK bukan 16 digit.`,
+          fix: 'Format kolom NIK sebagai Plain Text di Sheets agar angka 0 di depan tidak terpotong.'
+        });
+      }
+      if (dummyNik > 0 || dupNiks.length > 0) {
+        addResult({
+          category: 'Audit DB',
+          name: 'NIK Dummy / Duplikat (peserta)',
+          status: 'WARN',
+          summary: `NIK dummy/uji: ${dummyNik} baris | NIK duplikat: ${dupNiks.length} nilai unik dipakai lebih dari 1 peserta.`,
+          fix: 'Ganti NIK uji sebelum digunakan di lapangan dan pastikan NIK peserta unik.'
+        });
+      }
+      if (missingAsal > 0) {
+        addResult({
+          category: 'Audit DB',
+          name: 'Kolom posyandu_asal_id (peserta)',
+          status: 'WARN',
+          summary: `${missingAsal}/${parsed.peserta.rows.length} peserta belum memiliki posyandu_asal_id.`,
+          fix: 'Isi posyandu_asal_id (mis. PSY-01) agar fitur mutasi/lintas posyandu berjalan akurat.'
+        });
+      } else {
+        addResult({
+          category: 'Audit DB',
+          name: 'Validasi Integritas peserta',
+          status: 'PASS',
+          summary: `Semua ${parsed.peserta.rows.length} peserta lolos validasi dasar.`
+        });
+      }
+    }
+
+    // 5. Audit Kunjungan
+    if (parsed.kunjungan.rows.length) {
+      const kRows = parsed.kunjungan.rows;
+      let badStatus = [], orphanPsy = [], orphanPeserta = [], missingV3New = [], vitalsWarn = [];
+      const queueMap = {};
+      const dupVisitMap = {};
+
+      kRows.forEach((r, idx) => {
+        const label = r.id || `Baris ${idx + 2}`;
+        if (!VALID_KUNJUNGAN_STATUS.has(r.status)) badStatus.push(`${label} (${r.status || 'kosong'})`);
+        if (psyIds.size && !psyIds.has(r.posyandu_id)) orphanPsy.push(`${label}->${r.posyandu_id}`);
+        if (pesertaIds.size && !pesertaIds.has(r.peserta_id)) orphanPeserta.push(`${label}->${r.peserta_id}`);
+
+        if ((r.jumlah_panggil === '' || r.jumlah_panggil === undefined) || (r.versi_data === '' || r.versi_data === undefined)) {
+          missingV3New.push(label);
+        }
+
+        // Antrean duplikat di hari + posyandu sama
+        const qKey = `${r.tanggal_kunjungan}|${r.posyandu_id}|${r.nomor_antrean}`;
+        queueMap[qKey] = (queueMap[qKey] || 0) + 1;
+
+        // Kunjungan aktif ganda oleh peserta sama di hari yang sama
+        if (r.status !== 'BATAL') {
+          const vKey = `${r.tanggal_kunjungan}|${r.peserta_id}`;
+          dupVisitMap[vKey] = (dupVisitMap[vKey] || 0) + 1;
+        }
+
+        // Sanity check tanda vital bila diisi
+        const sys = Number(r.sistolik_mmhg), dia = Number(r.diastolik_mmhg);
+        if (r.sistolik_mmhg && r.diastolik_mmhg && sys > 0 && dia > 0 && sys <= dia) {
+          vitalsWarn.push(`${label}: sistolik (${sys}) <= diastolik (${dia})`);
+        }
+        const bb = Number(r.berat_badan_kg);
+        if (r.berat_badan_kg && (Number.isNaN(bb) || bb <= 0 || bb > 250)) {
+          vitalsWarn.push(`${label}: berat badan tidak wajar (${r.berat_badan_kg} kg)`);
+        }
+        const tb = Number(r.tinggi_badan_cm);
+        if (r.tinggi_badan_cm && (Number.isNaN(tb) || tb <= 20 || tb > 250)) {
+          vitalsWarn.push(`${label}: tinggi badan tidak wajar (${r.tinggi_badan_cm} cm)`);
+        }
+      });
+
+      const dupQueue = Object.entries(queueMap).filter(([, c]) => c > 1);
+      const dupVisits = Object.entries(dupVisitMap).filter(([, c]) => c > 1);
+
+      addResult({
+        category: 'Audit DB',
+        name: 'Validasi Status Kunjungan',
+        status: badStatus.length ? 'FAIL' : 'PASS',
+        summary: badStatus.length
+          ? `Status tidak dikenal: ${badStatus.join(', ')}`
+          : `Semua ${kRows.length} baris memakai status resmi (MENUNGGU_NON_NAKES / MENUNGGU_NAKES / SELESAI / BATAL).`
+      });
+
+      if (psyIds.size || pesertaIds.size) {
+        const hasOrphan = orphanPsy.length || orphanPeserta.length;
+        addResult({
+          category: 'Audit DB',
+          name: 'Relasi ID (Foreign Key kunjungan)',
+          status: hasOrphan ? 'FAIL' : 'PASS',
+          summary: hasOrphan
+            ? `Relasi putus — posyandu: ${orphanPsy.join(', ') || '-'} | peserta: ${orphanPeserta.join(', ') || '-'}`
+            : 'Seluruh posyandu_id & peserta_id pada kunjungan terhubung valid.'
+        });
+      }
+
+      if (missingV3New.length) {
+        addResult({
+          category: 'Audit DB',
+          name: 'Default Kolom v3 (jumlah_panggil / versi_data)',
+          status: 'WARN',
+          summary: `${missingV3New.length} kunjungan baru tidak memiliki nilai default jumlah_panggil/versi_data: ${missingV3New.slice(0, 8).join(', ')}`,
+          fix: 'Kemungkinan Web App masih menjalankan deployment kode lama atau fungsi pendaftaran belum mengisi jumlah_panggil=0 dan versi_data=1.'
+        });
+      } else {
+        addResult({
+          category: 'Audit DB',
+          name: 'Default Kolom v3 (jumlah_panggil / versi_data)',
+          status: 'PASS',
+          summary: 'Seluruh baris kunjungan telah mengisi jumlah_panggil dan versi_data.'
+        });
+      }
+
+      if (dupQueue.length) {
+        addResult({
+          category: 'Audit DB',
+          name: 'Duplikasi Nomor Antrean',
+          status: 'FAIL',
+          summary: `Ditemukan ${dupQueue.length} nomor antrean kembar pada tanggal & posyandu yang sama.`,
+          fix: 'Gunakan LockService.getScriptLock() di Apps Script saat generate nomor_antrean agar bebas bentrok multi-perangkat.'
+        });
+      } else {
+        addResult({
+          category: 'Audit DB',
+          name: 'Keunikan Nomor Antrean',
+          status: 'PASS',
+          summary: 'Tidak ada nomor antrean kembar pada hari/posyandu yang sama.'
+        });
+      }
+
+      if (dupVisits.length) {
+        addResult({
+          category: 'Audit DB',
+          name: 'Kunjungan Aktif Ganda per Peserta',
+          status: 'WARN',
+          summary: `${dupVisits.length} peserta tercatat >1 kunjungan non-BATAL di tanggal yang sama.`,
+          fix: 'Tambahkan validasi anti-dobel daftar di backend (atau batalkan entri uji lama).'
+        });
+      }
+
+      if (vitalsWarn.length) {
+        addResult({
+          category: 'Audit DB',
+          name: 'Validasi Kewajaran Data Medis / Antropometri',
+          status: 'WARN',
+          summary: vitalsWarn.join(' | '),
+          fix: 'Periksa validasi input angka di form Non-Nakes & Nakes.'
+        });
+      } else {
+        addResult({
+          category: 'Audit DB',
+          name: 'Validasi Kewajaran Data Medis / Antropometri',
+          status: 'PASS',
+          summary: 'Tidak ada nilai sistolik <= diastolik atau BB/TB di luar batas wajar.'
+        });
+      }
+    }
+
+    // 6. Audit Log & Backup Sheet Names
+    if (parsed.audit_log.rows.length) {
+      const hasUpgrade = parsed.audit_log.rows.some(r => String(r.aksi || '').toUpperCase().includes('UPGRADE'));
+      addResult({
+        category: 'Audit DB',
+        name: 'Catatan audit_log',
+        status: hasUpgrade ? 'PASS' : 'INFO',
+        summary: `Terdapat ${parsed.audit_log.rows.length} entri log.` + (hasUpgrade ? ' Riwayat UPGRADE_DB ditemukan.' : ' Belum ada entri UPGRADE_DB.')
+      });
+    }
+
+    if (sheetNames.length) {
+      const baks = sheetNames.filter(n => n.startsWith('_BAK_'));
+      const hasSheet1 = sheetNames.includes('Sheet1');
+      addResult({
+        category: 'Audit DB',
+        name: 'Tab Backup & Kebersihan Sheet',
+        status: baks.length ? 'PASS' : 'WARN',
+        summary: `Ditemukan ${baks.length} tab backup (_BAK_*)` + (hasSheet1 ? ' dan masih ada tab "Sheet1" kosong.' : '.'),
+        fix: hasSheet1 ? 'Tab Sheet1 dapat dihapus jika sudah tidak dipakai agar spreadsheet rapi.' : ''
+      });
+    }
+
+    toast('Audit Database Posyandu v3 selesai.');
+  }
+
+  /* ====== ANALISIS KODE APPS SCRIPT (.GS) ====== */
+  function analyzeCode() {
+    const code = $('codeInput').value;
+    if (!code.trim()) {
+      toast('Tempel kode Code.gs terlebih dahulu.');
+      return;
+    }
+
+    const actions = new Set();
+    const patterns = [
+      /case\s+['"]([a-zA-Z0-9_-]{2,40})['"]\s*:/g,
+      /\baction\s*===?\s*['"]([a-zA-Z0-9_-]{2,40})['"]/g,
+      /\baksi\s*===?\s*['"]([a-zA-Z0-9_-]{2,40})['"]/g,
+      /\bhandlers\[['"]([a-zA-Z0-9_-]{2,40})['"]\]/g
+    ];
+    patterns.forEach(re => {
+      let m;
+      while ((m = re.exec(code)) !== null) actions.add(m[1]);
+    });
+
+    state.detectedActions = [...actions].sort();
+    const hasDoGet = /function\s+doGet\s*\(/.test(code);
+    const hasDoPost = /function\s+doPost\s*\(/.test(code);
+    const hasLock = /LockService/.test(code);
+    const hasProps = /PropertiesService/.test(code);
+    const hasTryCatch = /try\s*\{[\s\S]{1,10000}catch\s*\(/.test(code);
+    const hasHardcodedPin = /(PIN_[A-Z_]*|adminPin|pinAdmin|nakesPin|pinNakes)\s*[:=]\s*['"]\d{3,10}['"]/i.test(code);
+    const sheetsFound = Object.keys(SCHEMA_V3).filter(s => new RegExp(`['"]${s}['"]`).test(code));
+    const missingV3Default = /daftarKunjungan|createKunjungan|tambahKunjungan/i.test(code) && !/versi_data/.test(code);
+
+    const checks = [
+      { label: 'doGet()', ok: hasDoGet, note: hasDoGet ? 'Ditemukan' : 'Tidak ditemukan' },
+      { label: 'doPost()', ok: hasDoPost, note: hasDoPost ? 'Ditemukan' : 'Tidak ditemukan' },
+      { label: 'LockService (anti bentrok antrean)', ok: hasLock, note: hasLock ? 'Ditemukan' : 'Disarankan untuk nomor antrean multi-HP' },
+      { label: 'PropertiesService (simpan PIN aman)', ok: hasProps, note: hasProps ? 'Ditemukan' : 'Disarankan agar PIN tidak hardcoded' },
+      { label: 'try / catch global', ok: hasTryCatch, note: hasTryCatch ? 'Ditemukan' : 'Belum terlihat' },
+      { label: 'PIN hardcoded di kode', ok: !hasHardcodedPin, note: hasHardcodedPin ? 'PERINGATAN: ada literal angka PIN' : 'Tidak terdeteksi literal PIN' },
+      { label: 'Referensi tab inti', ok: sheetsFound.length >= 4, note: `${sheetsFound.length}/5 (${sheetsFound.join(', ') || '-'})` }
+    ];
+
+    $('codeDetectInfo').textContent = `${state.detectedActions.length} action terdeteksi.`;
+    $('btnImportActions').disabled = state.detectedActions.length === 0;
+
+    $('codeAnalysisOutput').innerHTML = `
+      <div class="grid-2">
+        <div class="result-item INFO">
+          <div class="result-title"><span class="badge INFO">AUDIT KODE</span> Pemeriksaan Pola Backend</div>
+          <ul style="margin:8px 0 0;padding-left:18px;font-size:0.8rem;line-height:1.6;">
+            ${checks.map(c => `<li><strong style="color:${c.ok ? 'var(--pass)' : 'var(--warn)'}">${c.ok ? '✔' : '⚠'} ${escapeHtml(c.label)}:</strong> ${escapeHtml(c.note)}</li>`).join('')}
+            ${missingV3Default ? `<li style="color:var(--warn)"><strong>⚠ Kolom versi_data:</strong> Fungsi pendaftaran terlihat tanpa referensi <code>versi_data</code>.</li>` : ''}
+          </ul>
+        </div>
+        <div class="result-item PASS">
+          <div class="result-title"><span class="badge PASS">ACTION</span> ${state.detectedActions.length} Action Terdeteksi</div>
+          <pre>${escapeHtml(state.detectedActions.length ? state.detectedActions.join('\n') : 'Tidak ada pola case/action yang ditemukan.')}</pre>
+        </div>
+      </div>
+    `;
+
+    // Masukkan ringkasan ke laporan
+    addResult({
+      category: 'Analisis Kode',
+      name: 'Pemindaian Statis Code.gs',
+      status: hasHardcodedPin || !hasTryCatch ? 'WARN' : 'PASS',
+      summary: `${state.detectedActions.length} action ditemukan | doGet:${hasDoGet ? 'Ya' : 'Tidak'} | doPost:${hasDoPost ? 'Ya' : 'Tidak'} | LockService:${hasLock ? 'Ya' : 'Tidak'} | PropertiesService:${hasProps ? 'Ya' : 'Tidak'} | Hardcoded PIN:${hasHardcodedPin ? 'Ya' : 'Tidak'}.`,
+      fix: hasHardcodedPin ? 'Pindahkan PIN ke Script Properties di Apps Script Editor.' : (!hasLock ? 'Tambahkan LockService.getScriptLock() saat generate nomor antrean.' : ''),
+      response: state.detectedActions.join(', ')
+    });
+
+    toast(`Ditemukan ${state.detectedActions.length} action dari kode.`);
+  }
+
+  function importDetectedActions() {
+    if (!state.detectedActions.length) return;
+    const isMutasi = (name) => /^(add|create|insert|save|simpan|tambah|daftar|update|ubah|edit|delete|hapus|batal|cancel|panggil|call|mutasi|upgrade|reset)/i.test(name);
+    const guessRole = (name) => {
+      if (/admin|posyandu|setting|pengaturan|audit|upgrade|export/i.test(name)) return 'admin';
+      if (/nakes/i.test(name) && !/non/i.test(name)) return 'nakes';
+      if (/non[-_]?nakes|ukur|antropo/i.test(name)) return 'nonnakes';
+      if (/peserta|daftar|batal|antrean/i.test(name)) return 'daftar';
+      return 'NONE';
+    };
+
+    const existing = new Set(state.actions.map(a => a.action));
+    let added = 0;
+    state.detectedActions.forEach(act => {
+      if (existing.has(act)) return;
+      const rw = isMutasi(act);
+      state.actions.push({
+        enabled: !rw,
+        action: act,
+        category: rw ? 'Mutasi' : 'Action',
+        method: rw ? 'POST' : 'AUTO',
+        role: guessRole(act),
+        write: rw,
+        extra: '{}'
+      });
+      added++;
+    });
+    renderActionTable();
+    switchTab('tab-api');
+    toast(`${added} action baru ditambahkan ke Tab 1 (action mutasi otomatis dimatikan demi keamanan).`);
+  }
+
+  /* ====== CEK PERANGKAT & BROWSER ====== */
+  function runDeviceSuite() {
+    const online = navigator.onLine;
+    addResult({
+      category: 'Perangkat',
+      name: 'Status Jaringan Browser',
+      status: online ? 'PASS' : 'FAIL',
+      summary: online ? 'Perangkat terdeteksi ONLINE.' : 'Perangkat sedang OFFLINE (tidak bisa menghubungi Apps Script).'
+    });
+
+    // Storage
+    let lsOk = false, ssOk = false;
+    try {
+      const k = '__posyandu_cek__';
+      localStorage.setItem(k, '1');
+      lsOk = localStorage.getItem(k) === '1';
+      localStorage.removeItem(k);
+    } catch {}
+    try {
+      const k = '__posyandu_cek_s__';
+      sessionStorage.setItem(k, '1');
+      ssOk = sessionStorage.getItem(k) === '1';
+      sessionStorage.removeItem(k);
+    } catch {}
+    addResult({
+      category: 'Perangkat',
+      name: 'localStorage & sessionStorage',
+      status: lsOk && ssOk ? 'PASS' : 'WARN',
+      summary: `localStorage: ${lsOk ? 'Aktif' : 'Diblokir'} | sessionStorage: ${ssOk ? 'Aktif' : 'Diblokir'}.`,
+      fix: lsOk && ssOk ? '' : 'Pastikan browser tidak memblokir penyimpanan situs / mode privat ekstrem.'
+    });
+
+    // Fetch & AbortController & Crypto
+    const apisOk = typeof fetch === 'function' && typeof AbortController === 'function' && typeof Promise === 'function';
+    addResult({
+      category: 'Perangkat',
+      name: 'Dukungan Fetch API & Timeout',
+      status: apisOk ? 'PASS' : 'FAIL',
+      summary: `fetch: ${typeof fetch === 'function' ? 'Ya' : 'Tidak'} | AbortController: ${typeof AbortController === 'function' ? 'Ya' : 'Tidak'} | ServiceWorker: ${'serviceWorker' in navigator ? 'Ya' : 'Tidak'}.`
+    });
+
+    // TTS Suara Panggilan Antrean
+    const ttsOk = 'speechSynthesis' in window;
+    const voices = ttsOk ? speechSynthesis.getVoices() : [];
+    const idVoice = voices.some(v => /^id/i.test(v.lang));
+    addResult({
+      category: 'Perangkat',
+      name: 'Dukungan Suara Panggil Antrean (TTS)',
+      status: ttsOk ? (idVoice || voices.length === 0 ? 'PASS' : 'WARN') : 'WARN',
+      summary: ttsOk
+        ? `speechSynthesis aktif (${voices.length} suara terdeteksi${idVoice ? ', termasuk Bahasa Indonesia' : ''}).`
+        : 'Browser ini tidak mendukung Text-to-Speech untuk panggilan antrean.',
+      fix: ttsOk && voices.length && !idVoice ? 'Unduh paket suara Bahasa Indonesia di pengaturan TTS perangkat Android/Windows.' : ''
+    });
+
+    // Waktu WIB
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '-';
+    addResult({
+      category: 'Perangkat',
+      name: 'Zona Waktu Sistem',
+      status: /Jakarta|Bangkok|Ho_Chi_Minh|Asia/i.test(tz) ? 'PASS' : 'INFO',
+      summary: `Zona waktu perangkat: ${tz} | Waktu WIB sekarang: ${nowWib()}.`
+    });
+
+    $('deviceQuickOut').innerHTML = `<strong>Pemeriksaan perangkat selesai</strong> pada ${escapeHtml(nowWib())}. Buka tab <strong>5. Laporan Hasil</strong> untuk rincian lengkap.`;
+    toast('Cek perangkat & browser selesai.');
+  }
+
+  /* ====== EKSPOR LAPORAN ====== */
+  function downloadFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+
+  function buildTextSummary() {
+    const count = (s) => state.results.filter(r => r.status === s).length;
+    const lines = [
+      `LAPORAN CEK SISTEM POSYANDU v3.3.2000`,
+      `Waktu: ${nowWib()}`,
+      `Ringkasan: Total ${state.results.length} | LOLOS ${count('PASS')} | PERINGATAN ${count('WARN')} | GAGAL ${count('FAIL')} | DILEWATI ${count('SKIP')}`,
+      `----------------------------------------`
+    ];
+    state.results.forEach(r => {
+      if (r.status === 'SKIP') return;
+      lines.push(`[${r.status}] (${r.category}) ${r.name}: ${r.summary}`);
+      if (r.fix) lines.push(`   -> Saran: ${r.fix}`);
+    });
+    return lines.join('\n');
+  }
+
+  /* ====== MUAT CONTOH SIMULASI DB ====== */
+  function loadSampleDb() {
+    $('rawPosyandu').value = [
+      'id\tnama\trw\talamat\tstatus_aktif\tcreated_at\tkelurahan\tkecamatan\tupdated_at',
+      'PSY-01\tPosyandu Contoh A\t01\tJl. Simulasi No. 1\tAKTIF\t2026-12-20\tMargadana\tMargadana\t2026-12-20 13:37:55',
+      'PSY-02\tPosyandu Contoh B\t02\tContoh lokasi (edit di menu Admin)\tAKTIF\t2026-12-20\t\t\t'
+    ].join('\n');
+    $('rawPeserta').value = [
+      'id\tnomor_peserta\tnama\tjenis_kelamin\ttanggal_lahir\tnik\tno_hp\talamat\tnama_ibu\tkategori\tcreated_at\tposyandu_asal_id\tstatus_aktif\tupdated_at',
+      'P-DEMO01\tPST-0001\tWarga Simulasi 1\tP\t2019-05-10\t1234567890123456\t080000000001\tAlamat Simulasi\tIbu Simulasi\tAnak\t2026-12-20\t\tAKTIF\t',
+      'P-DEMO02\tPST-0002\tWarga Simulasi 2\tL\t1985-03-14\t3376010000000099\t080000000002\tAlamat Simulasi 2\tIbu 2\tDewasa\t2026-12-20\tPSY-01\tAKTIF\t2026-12-20 13:40:00'
+    ].join('\n');
+    $('rawKunjungan').value = [
+      SCHEMA_V3.kunjungan.join('\t'),
+      ['K-DEMO01','2026-12-20','PSY-01','P-DEMO01','1','SELESAI','10:55:44','12','88','47','15','72','Catatan','10:58:12','100','70','95','Sehat','Edukasi','','OK','10:59:26','2026-12-20 10:59:26','','','','','','','0','1'].join('\t'),
+      ['K-DEMO02','2026-12-20','PSY-01','P-DEMO01','2','MENUNGGU_NON_NAKES','13:48:52','','','','','','','','','','','','','','','','2026-12-20 13:48:52','','','','','','','',''].join('\t')
+    ].join('\n');
+    $('rawPengaturan').value = [
+      'key\tvalue\tupdated_at',
+      'app_version\t3.3.2000\t2026-12-20 13:37:53',
+      'db_schema_version\t3.3.2000\t2026-12-20 13:37:54',
+      'last_upgrade_at\t2026-12-20 13:37:42\t2026-12-20 13:37:55'
+    ].join('\n');
+    $('rawAuditLog').value = [
+      'id\twaktu\taksi\tmodul\tentitas_id\tdetail\tposyandu_asal\tposyandu_tujuan\toperator',
+      'LOG-DEMO\t2026-12-20 13:37:55\tUPGRADE_DB\tSYSTEM\t3.3.2000\tUpgrade skema simulasi\t\t\tSCRIPT/ADMIN'
+    ].join('\n');
+    $('rawSheetNames').value = ['Sheet1','posyandu','peserta','kunjungan','pengaturan','audit_log','_BAK_20261220_133742_posyandu'].join('\n');
+    toast('Contoh data SIMULASI dimuat. Klik "Jalankan Audit DB".');
+  }
+
+  /* ====== PENANGAN FILE UPLOAD DB ====== */
+  async function handleDbFiles(fileList) {
+    const files = [...(fileList || [])];
+    if (!files.length) return;
+    let loaded = 0;
+    for (const file of files) {
+      const text = await file.text();
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.json')) {
+        try {
+          const obj = JSON.parse(text);
+          if (Array.isArray(obj.posyandu)) $('rawPosyandu').value = objectArrayToTsv(obj.posyandu, SCHEMA_V3.posyandu);
+          if (Array.isArray(obj.peserta)) $('rawPeserta').value = objectArrayToTsv(obj.peserta, SCHEMA_V3.peserta);
+          if (Array.isArray(obj.kunjungan)) $('rawKunjungan').value = objectArrayToTsv(obj.kunjungan, SCHEMA_V3.kunjungan);
+          if (Array.isArray(obj.pengaturan)) $('rawPengaturan').value = objectArrayToTsv(obj.pengaturan, SCHEMA_V3.pengaturan);
+          if (Array.isArray(obj.audit_log)) $('rawAuditLog').value = objectArrayToTsv(obj.audit_log, SCHEMA_V3.audit_log);
+          if (Array.isArray(obj.sheet_names)) $('rawSheetNames').value = obj.sheet_names.join('\n');
+          if (Array.isArray(obj.backups) && !$('rawSheetNames').value.trim()) $('rawSheetNames').value = obj.backups.join('\n');
+          loaded++;
+        } catch {
+          toast(`File ${file.name} bukan JSON valid.`);
+        }
+      } else {
+        // Deteksi otomatis nama tab dari nama file atau isi header
+        const targetMap = [
+          ['posyandu', 'rawPosyandu'],
+          ['peserta', 'rawPeserta'],
+          ['kunjungan', 'rawKunjungan'],
+          ['pengaturan', 'rawPengaturan'],
+          ['audit', 'rawAuditLog']
+        ];
+        const found = targetMap.find(([k]) => lower.includes(k));
+        if (found) {
+          $(found[1]).value = text;
+          loaded++;
+        } else {
+          const first = text.split(/\r?\n/)[0] || '';
+          if (/nomor_antrean|sistolik_mmhg/.test(first)) $('rawKunjungan').value = text;
+          else if (/nomor_peserta|nama_ibu/.test(first)) $('rawPeserta').value = text;
+          else if (/kelurahan|kecamatan/.test(first)) $('rawPosyandu').value = text;
+          else if (/entitas_id|modul/.test(first)) $('rawAuditLog').value = text;
+          else if (/\bkey\b.*\bvalue\b/i.test(first)) $('rawPengaturan').value = text;
+          loaded++;
+        }
+      }
+    }
+    if (loaded) toast(`${loaded} file berhasil dimuat. Klik "Jalankan Audit DB".`);
+  }
+
+  /* ====== EVENT LISTENERS ====== */
+  document.addEventListener('DOMContentLoaded', () => {
+    initTheme();
+    $('defaultTanggal').value = todayIsoWib();
+    loadConfig();
+    renderActionTable();
+    renderReport();
+
+    if (isGasEnv()) {
+      $('gasModeBadge').textContent = 'MODE: APPS SCRIPT (HtmlService)';
+      $('httpMode').value = 'gas_run';
+    }
+    const updateClock = () => {
+      $('envInfo').textContent = `${nowWib()} • ${navigator.onLine ? 'Online' : 'Offline'} • Lokal (Client-Side)`;
+    };
+    updateClock();
+    setInterval(updateClock, 30000);
+
+    // Tab navigation
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Theme toggle
+    $('btnTheme').addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('posyandu_diag_theme', next); } catch {}
+    });
+
+    // Show/hide PIN
+    $('btnTogglePins').addEventListener('click', () => {
+      const fields = ['pinAdmin', 'pinDaftar', 'pinNonNakes', 'pinNakes'];
+      const showing = $(fields[0]).type === 'text';
+      fields.forEach(id => { $(id).type = showing ? 'password' : 'text'; });
+      $('btnTogglePins').textContent = showing ? '👁 Tampilkan PIN' : '🙈 Sembunyikan PIN';
+    });
+
+    // Action table events
+    $('actionTableBody').addEventListener('click', (e) => {
+      const tr = e.target.closest('tr');
+      if (!tr) return;
+      const idx = Number(tr.dataset.idx);
+      if (e.target.classList.contains('act-del')) {
+        syncActionsFromDom();
+        state.actions.splice(idx, 1);
+        renderActionTable();
+      } else if (e.target.classList.contains('act-write-toggle')) {
+        syncActionsFromDom();
+        state.actions[idx].write = !state.actions[idx].write;
+        renderActionTable();
+      }
+    });
+
+    $('btnAddAction').addEventListener('click', () => {
+      syncActionsFromDom();
+      state.actions.push({ enabled: true, action: 'actionBaru', category: 'Custom', method: 'AUTO', role: 'NONE', write: false, extra: '{}' });
+      renderActionTable();
+    });
+
+    $('btnSelectReadOnly').addEventListener('click', () => {
+      syncActionsFromDom();
+      state.actions.forEach(a => { a.enabled = !a.write; });
+      renderActionTable();
+    });
+
+    $('btnSelectNone').addEventListener('click', () => {
+      syncActionsFromDom();
+      state.actions.forEach(a => { a.enabled = false; });
+      renderActionTable();
+    });
+
+    $('btnSaveConfig').addEventListener('click', saveConfig);
+    $('btnResetConfig').addEventListener('click', () => {
+      state.actions = JSON.parse(JSON.stringify(DEFAULT_ACTIONS));
+      try { localStorage.removeItem(STORAGE_KEY); } catch {}
+      renderActionTable();
+      toast('Daftar action & konfigurasi dikembalikan ke default.');
+    });
+
+    // Run buttons
+    $('btnRunApi').addEventListener('click', async () => {
+      state.results = [];
+      await runApiSuite();
+      switchTab('tab-report');
+    });
+
+    $('btnRunDbAudit').addEventListener('click', () => {
+      runDbAuditSuite();
+      switchTab('tab-report');
+    });
+
+    $('btnRunDeviceCheck').addEventListener('click', () => {
+      runDeviceSuite();
+      switchTab('tab-report');
+    });
+
+    $('btnRunAll').addEventListener('click', async () => {
+      state.results = [];
+      runDeviceSuite();
+      const hasDb = ['rawPosyandu','rawPeserta','rawKunjungan','rawPengaturan','rawAuditLog','rawSheetNames'].some(id => $(id).value.trim());
+      if (hasDb) runDbAuditSuite();
+      if ($('codeInput').value.trim()) analyzeCode();
+      if ($('webAppUrl').value.trim() || $('httpMode').value === 'gas_run') {
+        await runApiSuite();
+      } else {
+        addResult({
+          category: 'Koneksi',
+          name: 'Tes Live Web App API',
+          status: 'SKIP',
+          summary: 'URL Web App belum diisi di Tab 1; hanya pemeriksaan offline yang dijalankan.'
+        });
+      }
+      switchTab('tab-report');
+    });
+
+    // DB Dropzone & Inputs
+    const dz = $('dbDropzone');
+    dz.addEventListener('click', () => $('dbFileInput').click());
+    dz.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('dbFileInput').click(); } });
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('dragover');
+      handleDbFiles(e.dataTransfer.files);
+    });
+    $('dbFileInput').addEventListener('change', (e) => handleDbFiles(e.target.files));
+    $('btnLoadSampleDb').addEventListener('click', loadSampleDb);
+    $('btnClearDbInputs').addEventListener('click', () => {
+      ['rawPosyandu','rawPeserta','rawKunjungan','rawPengaturan','rawAuditLog','rawSheetNames'].forEach(id => { $(id).value = ''; });
+      toast('Input DB dibersihkan.');
+    });
+
+    // Code analyzer
+    $('btnUploadCode').addEventListener('click', () => $('codeFileInput').click());
+    $('codeFileInput').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      $('codeInput').value = await f.text();
+      analyzeCode();
+    });
+    $('btnAnalyzeCode').addEventListener('click', analyzeCode);
+    $('btnImportActions').addEventListener('click', importDetectedActions);
+
+    // Device quick checks
+    $('btnTestVoice').addEventListener('click', () => {
+      if (!('speechSynthesis' in window)) {
+        toast('Browser tidak mendukung TTS.');
+        return;
+      }
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance('Tes suara. Nomor antrean satu, silakan menuju meja pemeriksaan.');
+      u.lang = 'id-ID';
+      speechSynthesis.speak(u);
+      $('deviceQuickOut').textContent = 'Mengucapkan contoh panggilan antrean Bahasa Indonesia...';
+    });
+
+    $('btnTestClipboard').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText('TES-CLIPBOARD-POSYANDU-V3');
+        toast('Clipboard berfungsi normal.');
+        $('deviceQuickOut').textContent = 'Clipboard berhasil menulis teks uji.';
+      } catch (e) {
+        toast('Clipboard dibatasi browser (butuh HTTPS/izin).');
+        $('deviceQuickOut').textContent = 'Clipboard gagal: ' + (e.message || e);
+      }
+    });
+
+    $('btnTestStorage').addEventListener('click', () => {
+      runDeviceSuite();
+    });
+
+    $('btnTestOffline').addEventListener('click', () => {
+      $('deviceQuickOut').textContent = navigator.onLine ? 'Status: Perangkat ONLINE.' : 'Status: Perangkat OFFLINE.';
+      toast(navigator.onLine ? 'Online.' : 'Offline.');
+    });
+
+    // Report filters & actions
+    document.querySelectorAll('.filter-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.filter-chip').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.filterStatus = btn.dataset.filter;
+        renderReport();
+      });
+    });
+
+    $('categoryFilter').addEventListener('change', (e) => {
+      state.filterCategory = e.target.value;
+      renderReport();
+    });
+
+    $('btnExpandAll').addEventListener('click', () => {
+      state.allExpanded = !state.allExpanded;
+      renderReport();
+    });
+
+    $('resultsContainer').addEventListener('click', (e) => {
+      const head = e.target.closest('.result-head');
+      if (!head) return;
+      head.closest('.result-item').classList.toggle('open');
+    });
+
+    $('btnClearReport').addEventListener('click', () => {
+      state.results = [];
+      renderReport();
+      toast('Laporan dikosongkan.');
+    });
+
+    $('btnCopyWa').addEventListener('click', async () => {
+      const txt = buildTextSummary();
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast('Ringkasan disalin (siap ditempel ke WhatsApp/catatan).');
+      } catch {
+        prompt('Salin teks laporan berikut:', txt);
+      }
+    });
+
+    $('btnExportJson').addEventListener('click', () => {
+      const payload = {
+        app: 'Diagnostik Posyandu v3.3.2000',
+        exported_at: nowWib(),
+        target_version: $('expectedVersion').value.trim(),
+        summary: {
+          total: state.results.length,
+          pass: state.results.filter(r => r.status === 'PASS').length,
+          warn: state.results.filter(r => r.status === 'WARN').length,
+          fail: state.results.filter(r => r.status === 'FAIL').length,
+          skip: state.results.filter(r => r.status === 'SKIP').length
+        },
+        results: state.results
+      };
+      downloadFile(`laporan-cek-posyandu-${todayIsoWib()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+    });
+
+    $('btnExportCsv').addEventListener('click', () => {
+      const headers = ['id','time','category','name','status','httpStatus','latencyMs','summary','fix'];
+      const lines = [headers.join(',')];
+      state.results.forEach(r => lines.push(headers.map(h => csvEscape(r[h] ?? '')).join(',')));
+      downloadFile(`laporan-cek-posyandu-${todayIsoWib()}.csv`, '\uFEFF' + lines.join('\n'), 'text/csv;charset=utf-8');
+    });
+
+    $('btnPrint').addEventListener('click', () => window.print());
+
+    $('btnCopySnippet').addEventListener('click', async () => {
+      const code = $('gasSnippet').textContent;
+      try {
+        await navigator.clipboard.writeText(code);
+        toast('Snippet Code.gs disalin ke clipboard.');
+      } catch {
+        toast('Gagal menyalin otomatis, blok teks snippet lalu salin manual.');
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>
