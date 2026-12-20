@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="description" content="Sistem Posyandu Terintegrasi v3 — Pendaftaran, Pengukuran Non-Nakes, Pemeriksaan Nakes, Monitor Antrean Real-Time, dan Rekap Laporan.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Sistem Posyandu v3</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css?v=3.0.0">
+</head>
+<body>
+<div class="app-shell">
+
+  <!-- TOP BAR -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <rect x="9.5" y="3.5" width="5" height="17" rx="1.6" fill="#34d399"/>
+            <rect x="3.5" y="9.5" width="17" height="5" rx="1.6" fill="#14b8a6"/>
+            <path d="M6.5 12h2.4l1.2-2.2 1.8 4.4 1.3-2.2h4.3" stroke="#0b1120" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">Sistem Posyandu</div>
+          <div class="brand-sub">
+            <span id="connDot" class="status-dot"></span>
+            <span id="connText">Menghubungkan...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <select id="globalPosyandu" class="top-select" aria-label="Pilih Posyandu" title="Lokasi Posyandu aktif"></select>
+        <input type="date" id="globalDate" class="top-date" aria-label="Tanggal layanan" title="Tanggal layanan">
+        <button id="btnSync" class="icon-btn" type="button" title="Muat ulang data" aria-label="Sinkronisasi">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>
+          </svg>
+        </button>
+        <button id="btnTheme" class="icon-btn" type="button" title="Ganti tema Gelap / Terang" aria-label="Ganti tema">
+          <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- NAVIGATION -->
+  <nav class="nav-tabs" aria-label="Menu utama">
+    <button class="nav-btn active" data-tab="daftar" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+        <line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>
+      </svg>
+      <span>Daftar</span>
+    </button>
+    <button class="nav-btn" data-tab="nonnakes" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 6h18v12H3z"/><path d="M7 10h2m4 0h4M7 14h10"/>
+      </svg>
+      <span>Non-Nakes</span>
+      <span id="badgeNonNakes" class="nav-badge" style="display:none">0</span>
+    </button>
+    <button class="nav-btn" data-tab="nakes" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/>
+        <path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/>
+      </svg>
+      <span>Nakes</span>
+      <span id="badgeNakes" class="nav-badge warn" style="display:none">0</span>
+    </button>
+    <button class="nav-btn" data-tab="monitor" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+      </svg>
+      <span>Monitor</span>
+    </button>
+    <button class="nav-btn" data-tab="rekap" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+        <line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+      </svg>
+      <span>Rekap</span>
+    </button>
+    <button class="nav-btn" data-tab="admin" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+      </svg>
+      <span>Admin</span>
+    </button>
+  </nav>
+
+  <!-- BANNERS -->
+  <div class="banner-stack">
+    <div id="configBanner" class="banner warn" style="display:none">
+      <span><strong>Konfigurasi belum diisi programmer.</strong> Tempel URL Web App (<code>.../exec</code>) pada baris <code>API_URL</code> di file <code>config.js</code>.</span>
+    </div>
+    <div id="pendingBanner" class="banner info" style="display:none">
+      <span id="pendingText">0 data menunggu koneksi.</span>
+      <button id="btnFlushPending" type="button" class="btn btn-sm btn-primary">Kirim Ulang</button>
+    </div>
+  </div>
+
+  <!-- MAIN -->
+  <main class="main-content">
+
+    <!-- ==================== TAB 1: DAFTAR ==================== -->
+    <section id="tab-daftar" class="tab-panel active">
+      <div class="section-header">
+        <div>
+          <h1 class="section-title">Meja Pendaftaran</h1>
+          <p class="section-desc">Cari peserta lama untuk langsung masuk antrean, atau daftarkan peserta baru.</p>
+        </div>
+        <div class="seg-tabs">
+          <button type="button" class="seg-btn active" data-daftar-mode="lama">Peserta Lama</button>
+          <button type="button" class="seg-btn" data-daftar-mode="baru">Peserta Baru</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid cols-4">
+        <div class="kpi-card"><div class="kpi-label">Total Hari Ini</div><div id="kpiDaftarTotal" class="kpi-val">0</div></div>
+        <div class="kpi-card info"><div class="kpi-label">Menunggu Non-Nakes</div><div id="kpiDaftarNon" class="kpi-val">0</div></div>
+        <div class="kpi-card warn"><div class="kpi-label">Menunggu Nakes</div><div id="kpiDaftarNakes" class="kpi-val">0</div></div>
+        <div class="kpi-card done"><div class="kpi-label">Selesai</div><div id="kpiDaftarDone" class="kpi-val">0</div></div>
+      </div>
+
+      <div class="grid-2 asymmetric">
+        <div>
+          <div id="panelPesertaLama" class="card">
+            <div class="card-title">
+              <span>Cari Peserta Terdaftar</span>
+              <span id="pesertaCountChip" class="badge badge-neutral">0 peserta</span>
+            </div>
+            <div class="field" style="margin-bottom:12px">
+              <input type="search" id="searchPesertaInput" placeholder="Ketik Nama, NIK, PST-..., No. HP, atau Nama Ibu..." autocomplete="off">
+            </div>
+            <div id="pesertaSearchList"></div>
+          </div>
+
+          <div id="panelPesertaBaru" class="card" style="display:none">
+            <div class="card-title">
+              <span>Registrasi Peserta Baru</span>
+              <span class="badge badge-done">Otomatis Antrean</span>
+            </div>
+            <form id="formPesertaBaru" class="form-grid cols-2">
+              <div class="field span-2">
+                <label for="pNama">Nama Lengkap <span class="req">*</span></label>
+                <input id="pNama" type="text" required placeholder="Contoh: Siti Rahmawati">
+              </div>
+              <div class="field">
+                <label for="pJK">Jenis Kelamin <span class="req">*</span></label>
+                <select id="pJK" required>
+                  <option value="P">Perempuan (P)</option>
+                  <option value="L">Laki-laki (L)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pDob">Tanggal Lahir <span class="req">*</span></label>
+                <input id="pDob" type="date" required>
+                <span id="pAgePreview" class="hint">Usia dihitung otomatis</span>
+              </div>
+              <div class="field">
+                <label for="pKategori">Kategori <span class="req">*</span></label>
+                <select id="pKategori" required>
+                  <option value="Balita">Balita</option>
+                  <option value="Anak">Anak</option>
+                  <option value="Remaja">Remaja</option>
+                  <option value="Dewasa">Dewasa</option>
+                  <option value="Ibu Hamil">Ibu Hamil</option>
+                  <option value="Ibu Menyusui">Ibu Menyusui</option>
+                  <option value="Lansia">Lansia</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="pNik">NIK (16 digit)</label>
+                <input id="pNik" type="text" inputmode="numeric" maxlength="16" placeholder="Opsional, 16 angka">
+              </div>
+              <div class="field">
+                <label for="pHp">No. HP / WhatsApp</label>
+                <input id="pHp" type="tel" inputmode="tel" placeholder="08xxxxxxxxxx">
+              </div>
+              <div class="field">
+                <label for="pIbu">Nama Ibu / Pendamping</label>
+                <input id="pIbu" type="text" placeholder="Nama ibu / wali">
+              </div>
+              <div class="field span-2">
+                <label for="pAlamat">Alamat / RT-RW</label>
+                <input id="pAlamat" type="text" placeholder="Alamat singkat">
+              </div>
+              <div class="span-2 btn-row">
+                <button id="btnSubmitBaruVisit" type="submit" class="btn btn-primary btn-block">Simpan &amp; Ambil Antrean</button>
+                <button id="btnSubmitBaruOnly" type="button" class="btn btn-secondary btn-block">Simpan Biodata Saja</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Antrean Hari Ini</span>
+            <span id="daftarLastSync" class="badge badge-neutral">Belum sync</span>
+          </div>
+          <div id="daftarQueueList" class="queue-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: NON-NAKES ==================== -->
+    <section id="tab-nonnakes" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h1 class="section-title">Meja Non-Nakes (Pengukuran)</h1>
+          <p class="section-desc">Pilih peserta dari antrean untuk mencatat BB, TB, LK, LiLA, LP, dan catatan kader.</p>
+        </div>
+        <div class="seg-tabs">
+          <button type="button" class="seg-btn active" data-nn-filter="MENUNGGU_NON_NAKES">Menunggu</button>
+          <button type="button" class="seg-btn" data-nn-filter="MENUNGGU_NAKES">Sudah Diukur</button>
+        </div>
+      </div>
+
+      <div class="grid-2 asymmetric">
+        <div class="card">
+          <div class="card-title">
+            <span id="nnListTitle">Antrean Menunggu Pengukuran</span>
+            <span id="nnCountChip" class="badge badge-non">0</span>
+          </div>
+          <div class="field" style="margin-bottom:10px">
+            <input type="search" id="nnSearch" placeholder="Filter nama atau nomor antrean...">
+          </div>
+          <div id="nnQueueList" class="queue-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Form Pengukuran Fisik</span>
+            <button id="btnNnReset" type="button" class="btn btn-sm btn-ghost">Reset</button>
+          </div>
+          <div id="nnEmpty" class="empty-state">Pilih peserta di daftar antrean untuk mulai menginput hasil pengukuran.</div>
+          <form id="formNonNakes" style="display:none">
+            <div id="nnSelectedInfo" class="alert-inline ok" style="margin-top:0"></div>
+            <div class="form-grid cols-2">
+              <div class="field">
+                <label for="nnBB">Berat Badan (kg) <span class="req">*</span></label>
+                <input id="nnBB" type="number" step="0.1" min="0" max="300" inputmode="decimal" required placeholder="cth: 12.5">
+              </div>
+              <div class="field">
+                <label for="nnTB">Tinggi / Panjang Badan (cm) <span class="req">*</span></label>
+                <input id="nnTB" type="number" step="0.1" min="0" max="250" inputmode="decimal" required placeholder="cth: 88.0">
+              </div>
+              <div class="field">
+                <label for="nnLK">Lingkar Kepala (cm)</label>
+                <input id="nnLK" type="number" step="0.1" min="0" max="100" inputmode="decimal" placeholder="cth: 47.0">
+              </div>
+              <div class="field">
+                <label for="nnLiLA">Lingkar Lengan Atas / LiLA (cm)</label>
+                <input id="nnLiLA" type="number" step="0.1" min="0" max="100" inputmode="decimal" placeholder="cth: 15.2">
+              </div>
+              <div class="field">
+                <label for="nnLP">Lingkar Perut (cm)</label>
+                <input id="nnLP" type="number" step="0.1" min="0" max="200" inputmode="decimal" placeholder="cth: 72.0">
+              </div>
+              <div class="field">
+                <label>IMT (BMI) Otomatis</label>
+                <div id="nnBmiBox" class="metric-box metric-inline">
+                  <span class="k">IMT</span><span class="v">—</span>
+                </div>
+              </div>
+              <div class="field span-2">
+                <label for="nnCatatan">Catatan Non-Nakes</label>
+                <textarea id="nnCatatan" placeholder="Contoh: Nafsu makan baik, hadir bersama ibu..."></textarea>
+              </div>
+            </div>
+            <div class="btn-row" style="margin-top:12px">
+              <button id="btnSaveNonNakes" type="submit" class="btn btn-primary btn-block">Simpan &amp; Teruskan ke Nakes</button>
+              <button id="btnNnCancelVisit" type="button" class="btn btn-sm btn-danger">Batalkan Antrean</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: NAKES ==================== -->
+    <section id="tab-nakes" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h1 class="section-title">Meja Nakes (Pemeriksaan)</h1>
+          <p class="section-desc">Tinjau hasil pengukuran Non-Nakes, cek riwayat, lalu catat pemeriksaan medis &amp; rujukan.</p>
+        </div>
+        <div class="seg-tabs">
+          <button type="button" class="seg-btn active" data-nk-filter="MENUNGGU_NAKES">Menunggu Nakes</button>
+          <button type="button" class="seg-btn" data-nk-filter="SELESAI">Selesai</button>
+        </div>
+      </div>
+
+      <div class="grid-2 asymmetric">
+        <div class="card">
+          <div class="card-title">
+            <span id="nkListTitle">Antrean Menunggu Pemeriksaan</span>
+            <span id="nkCountChip" class="badge badge-nakes">0</span>
+          </div>
+          <div class="field" style="margin-bottom:10px">
+            <input type="search" id="nkSearch" placeholder="Filter nama atau nomor antrean...">
+          </div>
+          <div id="nkQueueList" class="queue-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Form Pemeriksaan Nakes</span>
+            <button id="btnNkHistory" type="button" class="btn btn-sm btn-secondary" style="display:none">Lihat Riwayat</button>
+          </div>
+          <div id="nkEmpty" class="empty-state">Pilih peserta di daftar antrean untuk mencatat pemeriksaan kesehatan.</div>
+          <form id="formNakes" style="display:none">
+            <div id="nkSelectedInfo" class="alert-inline warn" style="margin-top:0"></div>
+            <div id="nkNonNakesSummary" class="metric-strip"></div>
+            <div id="nkNonNakesNote" class="alert-inline" style="display:none;margin-top:-4px;margin-bottom:12px"></div>
+
+            <div class="form-grid cols-3">
+              <div class="field">
+                <label for="nkSis">Sistolik (mmHg)</label>
+                <input id="nkSis" type="number" inputmode="numeric" min="40" max="300" placeholder="cth: 120">
+              </div>
+              <div class="field">
+                <label for="nkDia">Diastolik (mmHg)</label>
+                <input id="nkDia" type="number" inputmode="numeric" min="20" max="200" placeholder="cth: 80">
+              </div>
+              <div class="field">
+                <label for="nkGula">Gula Darah (mg/dL)</label>
+                <input id="nkGula" type="number" step="0.1" inputmode="decimal" min="0" max="1000" placeholder="cth: 110">
+              </div>
+            </div>
+            <div id="nkVitalAlert" class="alert-inline warn" style="display:none"></div>
+
+            <div class="form-grid cols-2" style="margin-top:10px">
+              <div class="field span-2">
+                <label for="nkKeluhan">Keluhan Utama</label>
+                <textarea id="nkKeluhan" placeholder="Keluhan yang disampaikan peserta / orang tua..."></textarea>
+              </div>
+              <div class="field span-2">
+                <label for="nkTindakan">Tindakan / Edukasi / Pemberian</label>
+                <textarea id="nkTindakan" placeholder="Contoh: Edukasi gizi, Vitamin A / PMT, konseling..."></textarea>
+              </div>
+              <div class="field">
+                <label for="nkRujukanPreset">Status Rujukan</label>
+                <select id="nkRujukanPreset">
+                  <option value="">Tidak Ada Rujukan</option>
+                  <option value="Puskesmas">Rujuk ke Puskesmas</option>
+                  <option value="Rumah Sakit">Rujuk ke Rumah Sakit</option>
+                  <option value="Lainnya">Lainnya (tulis detail)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="nkRujukanDetail">Detail Rujukan (Opsional)</label>
+                <input id="nkRujukanDetail" type="text" placeholder="Poli / keterangan">
+              </div>
+              <div class="field span-2">
+                <label for="nkCatatan">Catatan Nakes</label>
+                <textarea id="nkCatatan" placeholder="Rencana tindak lanjut / kontrol berikutnya..."></textarea>
+              </div>
+            </div>
+
+            <div class="btn-row" style="margin-top:12px">
+              <button id="btnSaveNakes" type="submit" class="btn btn-primary btn-block">Simpan &amp; Selesaikan Layanan</button>
+              <button id="btnNkBackToNon" type="button" class="btn btn-sm btn-secondary">Kembalikan ke Non-Nakes</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: MONITOR ==================== -->
+    <section id="tab-monitor" class="tab-panel">
+      <div id="monitorStage" class="monitor-stage">
+        <div class="monitor-hero">
+          <div>
+            <div class="monitor-kicker">Layar Status Antrean Real-Time</div>
+            <h1 id="monTitle" class="monitor-title">Posyandu</h1>
+            <div id="monSub" class="monitor-sub">Pembaruan otomatis aktif</div>
+          </div>
+          <div class="monitor-right">
+            <div id="monClock" class="monitor-clock">--:--:--</div>
+            <div class="btn-row" style="justify-content:flex-end;margin-top:6px">
+              <select id="monInterval" class="top-select" style="min-height:36px" title="Interval refresh">
+                <option value="10">Refresh 10 dtk</option>
+                <option value="15" selected>Refresh 15 dtk</option>
+                <option value="30">Refresh 30 dtk</option>
+                <option value="60">Refresh 60 dtk</option>
+                <option value="0">Manual</option>
+              </select>
+              <button id="btnMonPrivacy" type="button" class="btn btn-sm btn-secondary">Samarkan Nama</button>
+              <button id="btnMonSound" type="button" class="btn btn-sm btn-secondary">Suara: ON</button>
+              <button id="btnMonFull" type="button" class="btn btn-sm btn-primary">Layar Penuh</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid cols-4">
+          <div class="kpi-card"><div class="kpi-label">Total Antrean</div><div id="monTotal" class="kpi-val">0</div></div>
+          <div class="kpi-card info"><div class="kpi-label">Meja Non-Nakes</div><div id="monNon" class="kpi-val">0</div></div>
+          <div class="kpi-card warn"><div class="kpi-label">Meja Nakes</div><div id="monNakes" class="kpi-val">0</div></div>
+          <div class="kpi-card done"><div class="kpi-label">Selesai</div><div id="monDone" class="kpi-val">0</div></div>
+        </div>
+
+        <div class="monitor-cols">
+          <div class="card">
+            <div class="monitor-col-head">
+              <span style="color:var(--info)">Menunggu Non-Nakes</span>
+              <span id="monColNonCount" class="badge badge-non">0</span>
+            </div>
+            <div id="monColNon"></div>
+          </div>
+          <div class="card">
+            <div class="monitor-col-head">
+              <span style="color:var(--warn)">Menunggu Nakes</span>
+              <span id="monColNakesCount" class="badge badge-nakes">0</span>
+            </div>
+            <div id="monColNakes"></div>
+          </div>
+          <div class="card">
+            <div class="monitor-col-head">
+              <span style="color:var(--done)">Selesai Dilayani</span>
+              <span id="monColDoneCount" class="badge badge-done">0</span>
+            </div>
+            <div id="monColDone"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: REKAP ==================== -->
+    <section id="tab-rekap" class="tab-panel">
+      <div class="print-only">
+        <h2 style="margin:0">Laporan Rekapitulasi Layanan Posyandu</h2>
+        <p id="printMeta" style="margin:4px 0 0"></p>
+      </div>
+
+      <div class="section-header no-print">
+        <div>
+          <h1 class="section-title">Rekapitulasi &amp; Laporan</h1>
+          <p class="section-desc">Ringkasan layanan harian atau rentang tanggal, siap ekspor CSV atau cetak PDF.</p>
+        </div>
+        <div class="btn-row">
+          <button id="btnExportCsv" type="button" class="btn btn-primary btn-sm">Ekspor CSV</button>
+          <button id="btnPrintReport" type="button" class="btn btn-secondary btn-sm">Cetak / PDF</button>
+        </div>
+      </div>
+
+      <div class="card no-print">
+        <div class="form-grid cols-3" style="align-items:end">
+          <div class="field">
+            <label for="repStart">Dari Tanggal</label>
+            <input id="repStart" type="date">
+          </div>
+          <div class="field">
+            <label for="repEnd">Sampai Tanggal</label>
+            <input id="repEnd" type="date">
+          </div>
+          <div class="field">
+            <label for="repPosyandu">Filter Posyandu</label>
+            <select id="repPosyandu"><option value="">Semua Posyandu</option></select>
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top:10px;justify-content:space-between">
+          <div class="btn-row">
+            <button type="button" class="btn btn-sm btn-secondary" data-rep-range="today">Hari Ini</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-rep-range="7d">7 Hari</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-rep-range="month">Bulan Ini</button>
+          </div>
+          <button id="btnLoadReport" type="button" class="btn btn-sm btn-primary">Tampilkan Laporan</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" style="margin-top:14px">
+        <div class="kpi-card"><div class="kpi-label">Total Kunjungan</div><div id="repTotal" class="kpi-val">0</div></div>
+        <div class="kpi-card done"><div class="kpi-label">Selesai</div><div id="repDone" class="kpi-val">0</div></div>
+        <div class="kpi-card info"><div class="kpi-label">Menunggu Non-Nakes</div><div id="repNon" class="kpi-val">0</div></div>
+        <div class="kpi-card warn"><div class="kpi-label">Menunggu Nakes</div><div id="repNakes" class="kpi-val">0</div></div>
+        <div class="kpi-card danger"><div class="kpi-label">Rujukan</div><div id="repRujukan" class="kpi-val">0</div></div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:14px">
+        <div class="card">
+          <div class="card-title">Distribusi per Kategori Peserta</div>
+          <div id="repByKategori"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Distribusi per Posyandu</div>
+          <div id="repByPosyandu"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Rincian Kunjungan</span>
+          <input id="repTableSearch" type="search" placeholder="Cari nama / status / rujukan..." class="top-select no-print" style="max-width:220px">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tgl</th>
+                <th>No</th>
+                <th>Posyandu</th>
+                <th>Nama Peserta</th>
+                <th>Kat.</th>
+                <th>Status</th>
+                <th>BB/TB</th>
+                <th>LK/LiLA/LP</th>
+                <th>TD / GDS</th>
+                <th>Rujukan</th>
+                <th>Keluhan / Tindakan</th>
+              </tr>
+            </thead>
+            <tbody id="repTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 6: ADMIN (SIMPLE PIN) ==================== -->
+    <section id="tab-admin" class="tab-panel">
+      <div id="pinLockBox" class="card pin-lock">
+        <div class="pin-icon" aria-hidden="true">🔒</div>
+        <h2 style="margin:0 0 6px">Menu Admin</h2>
+        <p style="margin:0 0 14px;color:var(--text-muted);font-size:13px">Masukkan PIN admin untuk mengelola daftar Posyandu dan mengecek status database.</p>
+        <form id="formPinUnlock" class="form-grid">
+          <div class="field">
+            <input id="pinInput" type="password" inputmode="numeric" maxlength="12" class="pin-input" placeholder="••••" autocomplete="off" required>
+          </div>
+          <button id="btnPinSubmit" type="submit" class="btn btn-primary btn-block">Masuk</button>
+          <div id="pinError" class="alert-inline danger" style="display:none;margin:0"></div>
+        </form>
+      </div>
+
+      <div id="adminContent" style="display:none">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Panel Admin</h1>
+            <p class="section-desc">Kelola lokasi Posyandu dan pantau status database. Pengaturan API ditangani langsung oleh programmer di <code>config.js</code>.</p>
+          </div>
+          <button id="btnLockAdmin" type="button" class="btn btn-sm btn-danger">Kunci Kembali</button>
+        </div>
+
+        <div class="grid-2">
+          <!-- Status Sistem (Read-Only untuk user/admin operasional) -->
+          <div class="card">
+            <div class="card-title">
+              <span>Status Database</span>
+              <span id="adminStatusBadge" class="badge badge-neutral">Menunggu</span>
+            </div>
+            <div id="adminStatusBody" class="status-list"></div>
+            <div class="btn-row" style="margin-top:12px">
+              <button id="btnRefreshStatus" type="button" class="btn btn-secondary btn-sm">Cek Status Koneksi</button>
+              <button id="btnInitDb" type="button" class="btn btn-primary btn-sm">Cek / Rapikan Header Sheet</button>
+            </div>
+            <p class="hint" style="margin:10px 0 0">Untuk mengganti URL Google Sheets atau PIN Admin, programmer cukup mengedit file <code>config.js</code> (API_URL) atau <code>Code.gs</code> (ADMIN_PIN).</p>
+          </div>
+
+          <!-- Kelola Lokasi Posyandu -->
+          <div class="card">
+            <div class="card-title"><span>Kelola Lokasi Posyandu</span></div>
+            <form id="formPosyandu" class="form-grid cols-2" style="margin-bottom:14px">
+              <input id="posEditId" type="hidden">
+              <div class="field span-2">
+                <label for="posNama">Nama Posyandu <span class="req">*</span></label>
+                <input id="posNama" type="text" required placeholder="Contoh: Posyandu Melati 1">
+              </div>
+              <div class="field">
+                <label for="posRw">RW</label>
+                <input id="posRw" type="text" placeholder="01">
+              </div>
+              <div class="field">
+                <label for="posStatus">Status</label>
+                <select id="posStatus">
+                  <option value="AKTIF">AKTIF</option>
+                  <option value="NONAKTIF">NONAKTIF</option>
+                </select>
+              </div>
+              <div class="field span-2">
+                <label for="posAlamat">Alamat</label>
+                <input id="posAlamat" type="text" placeholder="Alamat lokasi Posyandu">
+              </div>
+              <div class="span-2 btn-row">
+                <button id="btnSavePosyandu" type="submit" class="btn btn-primary btn-sm">Simpan Posyandu</button>
+                <button id="btnCancelPosEdit" type="button" class="btn btn-ghost btn-sm" style="display:none">Batal Edit</button>
+              </div>
+            </form>
+            <div id="posyanduManageList"></div>
+          </div>
+        </div>
+
+        <!-- Ringkasan Alur Petugas -->
+        <div class="card" style="margin-top:14px">
+          <div class="card-title"><span>Alur Kerja Petugas</span></div>
+          <div class="accordion-item open">
+            <button type="button" class="accordion-head">1. Meja Pendaftaran → 2. Non-Nakes → 3. Nakes <span>▾</span></button>
+            <div class="accordion-body">
+              <ol>
+                <li><strong>Daftar:</strong> Cari peserta lama lalu klik <strong>+ Antrean</strong>, atau daftarkan peserta baru. Nomor antrean otomatis dibuat per Posyandu per hari.</li>
+                <li><strong>Non-Nakes:</strong> Pilih antrean <em>Menunggu</em>, isi BB, TB, LK, LiLA, LP, lalu klik <strong>Simpan &amp; Teruskan ke Nakes</strong>.</li>
+                <li><strong>Nakes:</strong> Pilih antrean <em>Menunggu Nakes</em>, tinjau pengukuran &amp; riwayat, isi tensi/gula darah/tindakan/rujukan, lalu klik <strong>Simpan &amp; Selesaikan Layanan</strong>.</li>
+              </ol>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button type="button" class="accordion-head">4. Layar Monitor &amp; Rekap Laporan <span>▾</span></button>
+            <div class="accordion-body">
+              <ul>
+                <li><strong>Monitor:</strong> Buka di TV/tablet ruang tunggu, aktifkan <strong>Layar Penuh</strong> dan <strong>Samarkan Nama</strong> jika diperlukan. Klik kartu antrean untuk memanggil suara.</li>
+                <li><strong>Rekap:</strong> Pilih rentang tanggal dan Posyandu, lalu klik <strong>Ekspor CSV</strong> (Excel) atau <strong>Cetak / PDF</strong>.</li>
+                <li><strong>Sinyal lemah:</strong> Jika internet putus saat menyimpan, data masuk antrean pending sementara dan muncul tombol <strong>Kirim Ulang</strong> di atas layar.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="app-footer">
+    Sistem Posyandu v3.0 • Dikembangkan oleh Kharizal A — Tegal
+  </footer>
+</div>
+
+<!-- MODAL: TIKET ANTREAN -->
+<div id="modalTicket" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="ticket-box">
+      <div class="badge badge-done">Pendaftaran Berhasil</div>
+      <div id="ticketPosyandu" style="margin-top:10px;color:var(--text-muted);font-size:13px"></div>
+      <div id="ticketNo" class="ticket-no">01</div>
+      <div id="ticketName" style="font-size:20px;font-weight:800"></div>
+      <div id="ticketMeta" style="font-size:13px;color:var(--text-muted);margin-top:4px"></div>
+      <div class="btn-row" style="justify-content:center;margin-top:18px">
+        <button id="btnTicketClose" type="button" class="btn btn-primary">Selesai / Berikutnya</button>
+        <button id="btnTicketGoNn" type="button" class="btn btn-secondary">Buka Non-Nakes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: RIWAYAT PESERTA -->
+<div id="modalHistory" class="modal-backdrop" role="dialog" aria-modal="true">
+  <div class="modal-box" style="max-width:680px">
+    <div class="card-title">
+      <span id="histModalTitle">Riwayat Kunjungan</span>
+      <button id="btnHistClose" type="button" class="btn btn-sm btn-ghost">Tutup</button>
+    </div>
+    <div id="histModalBody"></div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
+
+<script src="config.js?v=3.0.0"></script>
+<script src="app.js?v=3.0.0"></script>
+</body>
+</html>
