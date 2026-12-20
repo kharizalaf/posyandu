@@ -10,11 +10,11 @@ window.POSYANDU_CONFIG = {
   APP_NAME: 'Sistem Posyandu Terpadu',
   APP_SUBTITLE: 'Antrean Real-Time & Layanan Kesehatan Warga',
   APP_VERSION: '3.3.0',
-  INSTANSI_LABEL: 'Posyandu Kelurahan Margadana — Kota Tegal',
+  INSTANSI_LABEL: 'Posyandu ',
 
   // Tempelkan URL Web App (/exec) hasil deployment Google Apps Script Anda di sini:
   // Contoh: 'https://script.google.com/macros/s/AKfycbx.../exec'
-  API_URL: 'TEMPEL_URL_WEB_APP_EXEC_APPS_SCRIPT_DI_SINI',
+  API_URL: 'https://script.google.com/macros/s/AKfycbw_q4J9SOmAAB-3pu701OWne9NDYzPM7ANdA2VS6jqHDbXt5mMKJTJUxvNVTj0MS3O0/exec',
 
   // Pengaturan sinkronisasi multi-perangkat (ms)
   POLL_INTERVAL_MS: 5000,          // Tab operasional (Pendaftaran, Non-Nakes, Nakes, Pengawas)
