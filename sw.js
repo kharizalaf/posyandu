@@ -1,47 +1,91 @@
-const CACHE_NAME = 'posyandu-v3-static-1';
-const ASSETS = [
+/**
+ * Service Worker — Sistem Posyandu Terpadu v3.3.0
+ * Strategi:
+ * - Aset statis shell (HTML/CSS/JS/ikon/manifest): Cache-First dengan pembaruan latar (Stale-While-Revalidate).
+ * - API Google Apps Script (script.google.com / googleusercontent.com): Network-Only (tidak pernah cache data pasien sensitif).
+ */
+const CACHE_NAME = 'posyandu-shell-v3.3.0';
+const SHELL_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=3.0.0',
-  './config.js?v=3.0.0',
-  './app.js?v=3.0.0',
+  './style.css',
+  './config.js',
+  './export.js',
+  './app.js',
   './manifest.json',
-  './icon.svg',
-  './icon-192.png',
-  './icon-512.png'
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon.svg'
 ];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)).catch(() => {}));
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(SHELL_ASSETS))
+      .then(() => self.skipWaiting())
   );
-  self.clients.claim();
 });
 
-self.addEventListener('fetch', (e) => {
-  const req = e.request;
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key.startsWith('posyandu-shell-') && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
   const url = new URL(req.url);
 
-  // Jangan pernah cache API Google Apps Script atau request POST
-  if (req.method !== 'GET' || url.origin !== self.location.origin) {
+  // Jangan pernah cache panggilan API Apps Script
+  if (
+    url.hostname.includes('script.google.com') ||
+    url.hostname.includes('script.googleusercontent.com')
+  ) {
+    event.respondWith(
+      fetch(req).catch(() =>
+        new Response(
+          JSON.stringify({ ok: false, offline: true, error: 'Tidak ada koneksi internet. Menampilkan data cache lokal.' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
     return;
   }
 
-  // Network-first agar pembaruan config.js / app.js selalu langsung terbaca
-  e.respondWith(
-    fetch(req)
-      .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
-        return res;
-      })
-      .catch(() => caches.match(req))
-  );
+  // Untuk aset app shell (same-origin): Stale-While-Revalidate
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(req).then((cached) => {
+          const networkFetch = fetch(req)
+            .then((networkRes) => {
+              if (networkRes && networkRes.status === 200) {
+                cache.put(req, networkRes.clone());
+              }
+              return networkRes;
+            })
+            .catch(() => {
+              if (cached) return cached;
+              if (req.mode === 'navigate') return cache.match('./index.html');
+              return new Response('Offline', { status: 503, statusText: 'Offline' });
+            });
+          return cached || networkFetch;
+        })
+      )
+    );
+  }
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });

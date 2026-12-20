@@ -1,27 +1,38 @@
 /**
- * Konfigurasi Terpusat Sistem Posyandu v3.1
- * -------------------------------------------------
- * Ganti API_URL dengan URL Web App Google Apps Script (.../exec)
- * milik deployment terbaru Anda.
+ * ============================================================================
+ * KONFIGURASI TERPUSAT — SISTEM POSYANDU TERPADU v3.3.0
+ * ============================================================================
+ * Cukup ubah API_URL di satu file ini saat melakukan deployment Web App
+ * Google Apps Script baru, agar seluruh perangkat petugas terhubung ke
+ * satu sumber database yang sama.
  */
 window.POSYANDU_CONFIG = {
-  API_URL: "https://script.google.com/macros/s/AKfycbw_q4J9SOmAAB-3pu701OWne9NDYzPM7ANdA2VS6jqHDbXt5mMKJTJUxvNVTj0MS3O0/exec",
-  APP_VERSION: "3.1.0",
+  APP_NAME: 'Sistem Posyandu Terpadu',
+  APP_SUBTITLE: 'Antrean Real-Time & Layanan Kesehatan Warga',
+  APP_VERSION: '3.3.0',
+  INSTANSI_LABEL: 'Posyandu Kelurahan Margadana — Kota Tegal',
 
-  // Live Sync 5 perangkat (ping cache super ringan tanpa membaca Sheet jika tidak berubah)
-  SYNC_INTERVAL_MS: 3000,      // 3 detik saat tab HP aktif (bisa diubah dari Monitor)
-  SYNC_IDLE_MS: 12000,         // 12 detik saat tab di background untuk hemat baterai & kuota
-  REQUEST_TIMEOUT_MS: 15000,   // Batas timeout koneksi (ms)
+  // Tempelkan URL Web App (/exec) hasil deployment Google Apps Script Anda di sini:
+  // Contoh: 'https://script.google.com/macros/s/AKfycbx.../exec'
+  API_URL: 'TEMPEL_URL_WEB_APP_EXEC_APPS_SCRIPT_DI_SINI',
 
-  // Ambang peringatan tunggu lama untuk layar Pengawas (menit)
-  MAX_WAIT_ALERT_MINUTES: 15,
+  // Pengaturan sinkronisasi multi-perangkat (ms)
+  POLL_INTERVAL_MS: 5000,          // Tab operasional (Pendaftaran, Non-Nakes, Nakes, Pengawas)
+  DISPLAY_POLL_INTERVAL_MS: 3500,  // Layar Antrean Publik (TV / Tablet)
+  REQUEST_TIMEOUT_MS: 20000,
 
-  // Pengaturan Suara Bahasa Indonesia (Web Speech API)
-  DEFAULT_VOICE_LANG: "id-ID",
-  DEFAULT_VOICE_RATE: 0.92,
-  DEFAULT_VOICE_PITCH: 1.0,
-  AUTO_SPEAK_DEFAULT: true,    // TV/Monitor otomatis bersuara setelah tombol Aktifkan Audio diklik
+  // Posyandu default saat pertama kali dibuka
+  DEFAULT_POSYANDU_ID: 'PSY-01',
 
-  // Sinkronisasi instan 0 ms antar tab di perangkat yang sama
-  ENABLE_BROADCAST_CHANNEL: true
+  // Pengaturan suara antrean Bahasa Indonesia
+  VOICE_ENABLED_DEFAULT: true,
+  VOICE_LANG: 'id-ID',
+  VOICE_RATE: 0.94,
+  VOICE_PITCH: 1.0,
+
+  // Tema default: 'dark' atau 'light'
+  DEFAULT_THEME: 'dark',
+
+  // Zona waktu layanan
+  TIMEZONE: 'Asia/Jakarta'
 };
