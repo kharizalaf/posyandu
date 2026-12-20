@@ -1,22 +1,27 @@
 /**
- * =====================================================================
- * KONFIGURASI PROGRAMMER — Sistem Posyandu v3
- * User / Kader TIDAK perlu mengubah atau mengisi apa pun.
- * =====================================================================
- *
- * Cara pakai:
- * 1. Deploy Code.gs dari Google Sheet Anda sebagai Web App (Anyone).
- * 2. Salin URL Web App yang berakhiran /exec.
- * 3. Tempel URL tersebut di baris API_URL di bawah ini, lalu simpan.
- *
- * Catatan PIN Admin:
- * - PIN diatur HANYA di 1 tempat yaitu file Code.gs (baris: const ADMIN_PIN = '1234';)
- *   agar tidak pernah bentrok antara website dan server.
+ * Konfigurasi Terpusat Sistem Posyandu v3.1
+ * -------------------------------------------------
+ * Ganti API_URL dengan URL Web App Google Apps Script (.../exec)
+ * milik deployment terbaru Anda.
  */
 window.POSYANDU_CONFIG = {
-  APP_NAME: 'Sistem Posyandu',
-  APP_VERSION: '3.0.0',
-  API_URL: 'https://script.google.com/macros/s/AKfycby6I-2RaIbixcYLcB29LrH1TSCzKjr1K-_YWOSDfg2VlzoQsqIp-IxkysC-LbBX3NVY/exec', // <-- TEMPEL URL WEB APP (.../exec) DI SINI
-  REFRESH_SEC: 15,
-  CREATOR_CREDIT: 'Dikembangkan oleh Kharizal A — Tegal',
+  API_URL: "TEMPEL_URL_WEB_APP_EXEC_DI_SINI",
+  APP_VERSION: "3.1.0",
+
+  // Live Sync 5 perangkat (ping cache super ringan tanpa membaca Sheet jika tidak berubah)
+  SYNC_INTERVAL_MS: 3000,      // 3 detik saat tab HP aktif (bisa diubah dari Monitor)
+  SYNC_IDLE_MS: 12000,         // 12 detik saat tab di background untuk hemat baterai & kuota
+  REQUEST_TIMEOUT_MS: 15000,   // Batas timeout koneksi (ms)
+
+  // Ambang peringatan tunggu lama untuk layar Pengawas (menit)
+  MAX_WAIT_ALERT_MINUTES: 15,
+
+  // Pengaturan Suara Bahasa Indonesia (Web Speech API)
+  DEFAULT_VOICE_LANG: "id-ID",
+  DEFAULT_VOICE_RATE: 0.92,
+  DEFAULT_VOICE_PITCH: 1.0,
+  AUTO_SPEAK_DEFAULT: true,    // TV/Monitor otomatis bersuara setelah tombol Aktifkan Audio diklik
+
+  // Sinkronisasi instan 0 ms antar tab di perangkat yang sama
+  ENABLE_BROADCAST_CHANNEL: true
 };

@@ -1,0 +1,52 @@
+PANDUAN UPDATE & OPERASIONAL — SISTEM POSYANDU v3.1
+===================================================
+
+Perubahan Utama dari v3 ke v3.1:
+1. Sinkronisasi Real-Time 5 Perangkat (Daftar, Non-Nakes, Nakes, Monitor TV/HP, Pengawas)
+   - Backend Code.gs memakai CacheService version token per Posyandu & Tanggal.
+   - Ping ringan tiap 3 detik (bisa diatur 2/3/5/10/15 dtk atau Manual di Monitor)
+     tanpa membaca Google Sheets jika tidak ada perubahan.
+   - Saat antrean baru masuk / status berubah, 4 perangkat lain otomatis refresh,
+     menampilkan highlight baris baru, toast notifikasi, dan bunyi chime halus.
+   - LockService menjaga nomor antrean tidak bentrok meski 2+ HP menyimpan bersamaan.
+   - BroadcastChannel menjaga sinkronisasi instan antar tab di perangkat yang sama.
+
+2. Tab Baru: Pengawas (Perangkat ke-5, Read-Only Tanpa PIN)
+   - Memantau KPI real-time, rata-rata waktu tunggu Non-Nakes & Nakes, progres layanan,
+     peringatan antrean >15 menit, rujukan aktif, daftar isian bernilai 0, dan feed aktivitas.
+
+3. Suara Antrean Bahasa Indonesia (id-ID)
+   - Menggunakan angkaTerbilang() Bahasa Indonesia (01 dibaca "satu", 12 "dua belas").
+   - Bel chime "ding-dong" otomatis sebelum bicara (Web Audio API, tanpa file MP3).
+   - Antrean suara FIFO agar panggilan tidak saling memotong.
+   - Wake Lock menjaga layar TV / HP Monitor tetap menyala.
+
+4. Semua Kolom Pengukuran & Tanda Vital Boleh Diisi 0 (Nol)
+   - Non-Nakes: BB, TB, LK, LiLA, LP menerima angka 0.
+   - Nakes: Sistolik, Diastolik, Gula Darah menerima angka 0.
+   - Tombol cepat "Isi 0 Kosong" tersedia di kedua form.
+   - IMT tidak menjadi NaN/Infinity bila BB atau TB bernilai 0.
+   - Status Tanda Vital menandai 0 sebagai "dilewati" (bukan alarm hipotensi palsu).
+
+Langkah Pemasangan / Update:
+1. BACKUP terlebih dahulu Google Sheet "Database Posyandu v3" Anda (File -> Make a copy).
+2. Buka Google Sheet -> Extensions -> Apps Script.
+3. Ganti isi file Code.gs dengan Code.gs dari paket ini -> Save.
+4. Klik Deploy -> Manage deployments -> klik ikon Pensil (Edit)
+   -> Version: New version -> Deploy.
+   (Dengan Edit + New version, URL /exec lama Anda tetap sama!)
+5. Buka file config.js, isi API_URL dengan URL Web App /exec milik Anda.
+6. Upload seluruh isi folder (index.html, styles.css, app.js, config.js,
+   manifest.json, icon.svg, icon-192.png, icon-512.png) ke hosting / GitHub Pages.
+7. Pada masing-masing dari 5 perangkat:
+   - HP 1: pilih "1. Pendaftar" di dropdown kiri atas.
+   - HP 2: pilih "2. Non-Nakes".
+   - HP 3: pilih "3. Nakes".
+   - TV / HP 4: pilih "4. Monitor TV", lalu ketuk "Aktifkan Suara Indonesia" 1x
+     dan "Tes Suara" untuk memastikan suara Bahasa Indonesia aktif.
+   - HP 5: pilih "5. Pengawas".
+
+Catatan Suara Bahasa Indonesia di Android / Smart TV:
+Jika suara belum berbunyi atau bukan logat Indonesia:
+- Buka Setelan Android -> Manajemen Umum / Sistem -> Bahasa & Masukan -> Text-to-Speech
+  -> Mesin pilihan: Speech Services by Google -> Bahasa: Indonesia (unduh data suara).

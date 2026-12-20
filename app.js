@@ -1,1549 +1,1949 @@
-/* =====================================================================
- * Sistem Posyandu v3 (Simple Edition) — Frontend Application
- * Dikembangkan oleh Kharizal A — Tegal
- *
- * Prinsip v3:
- *   - Koneksi API hanya disetel programmer di config.js (API_URL).
- *   - User tidak pernah diminta mengisi URL API atau memindahkan mode.
- *   - PIN Admin dicek langsung ke konstanta ADMIN_PIN di Code.gs
- *     (tanpa override localStorage / Script Properties yang bikin bentrok).
- * ===================================================================== */
+/* ============================================================================
+   SISTEM POSYANDU v3.1 — Frontend Logic
+   - Live Sync 5 perangkat (Pendaftar, Non-Nakes, Nakes, Monitor TV, Pengawas)
+   - Suara Antrean Bahasa Indonesia (id-ID + Terbilang + Chime Web Audio)
+   - Dukungan penuh angka 0 pada seluruh isian pengukuran & tanda vital
+   ============================================================================ */
+
 (function () {
   'use strict';
 
-  const CFG = window.POSYANDU_CONFIG || {
-    APP_NAME: 'Sistem Posyandu',
-    APP_VERSION: '3.0.0',
-    API_URL: '',
-    REFRESH_SEC: 15,
+  const CFG = window.POSYANDU_CONFIG || {};
+  const LS_KEYS = {
+    theme: 'posyandu_v31_theme',
+    role: 'posyandu_v31_role',
+    posyanduId: 'posyandu_v31_psy',
+    apiOverride: 'posyandu_v31_api_url',
+    maskName: 'posyandu_v31_mask',
+    speakMode: 'posyandu_v31_speak_mode',
+    refreshMs: 'posyandu_v31_refresh_ms',
+    adminPin: 'posyandu_v31_pin_session'
   };
 
-  const KEYS = {
-    THEME: 'posyandu_v3_theme',
-    POSYANDU: 'posyandu_v3_posyandu',
-    CACHE: 'posyandu_v3_cache',
-    PENDING: 'posyandu_v3_pending',
-    MON_PRIVACY: 'posyandu_v3_mon_privacy',
-    MON_SOUND: 'posyandu_v3_mon_sound',
-    MON_INTERVAL: 'posyandu_v3_mon_interval',
-    ADMIN_OK: 'posyandu_v3_admin_ok',
-    ADMIN_PIN: 'posyandu_v3_admin_pin',
+  const ROLE_TO_TAB = {
+    umum: 'daftar',
+    daftar: 'daftar',
+    nonnakes: 'nonnakes',
+    nakes: 'nakes',
+    monitor: 'monitor',
+    pengawas: 'pengawas'
   };
 
+  const STATUS_LABEL = {
+    MENUNGGU_NON_NAKES: 'Menunggu Non-Nakes',
+    MENUNGGU_NAKES: 'Menunggu Nakes',
+    SELESAI: 'Selesai',
+    BATAL: 'Batal'
+  };
+
+  // ==========================================================================
+  // STATE
+  // ==========================================================================
   const state = {
-    mode: 'unconfigured', // 'gas-native' | 'fetch-api' | 'unconfigured'
-    apiUrl: '',
     activeTab: 'daftar',
-    daftarMode: 'lama',
+    role: 'umum',
+    posyanduId: '',
+    tanggal: todayLocal(),
+    posyanduList: [],
+    pesertaList: [],
+    queue: [],
+    reportRows: [],
+    events: [],
+    seenEventIds: new Set(),
+    freshIds: new Map(), // kunjungan_id -> timestamp expiry
+    selectedNNId: '',
+    selectedNKId: '',
     nnFilter: 'MENUNGGU_NON_NAKES',
     nkFilter: 'MENUNGGU_NAKES',
-    selectedPosyanduId: '',
-    tanggal: getLocalToday(),
-    spreadsheetTitle: '',
-    dbCounts: { posyandu: 0, peserta: 0, kunjungan: 0 },
-    posyandu: [],
-    peserta: [],
-    queue: [],
-    summary: emptySummary(),
-    selectedNnVisitId: '',
-    selectedNkVisitId: '',
-    reportItems: [],
-    reportMeta: null,
-    lastSync: '',
-    monitorPrivacy: false,
-    monitorSound: true,
-    monitorIntervalSec: 15,
-    monitorTimer: null,
-    clockTimer: null,
-    adminUnlocked: false,
-    adminPin: '',
-    isSyncing: false,
-    isSaving: false,
+    pgwFilter: 'ALL',
+    syncV: 0,
+    masterV: 0,
+    syncBootstrapped: false,
+    isCheckingSync: false,
+    isLoadingQueue: false,
+    syncTimer: null,
+    refreshMs: Number(localStorage.getItem(LS_KEYS.refreshMs) ?? CFG.SYNC_INTERVAL_MS ?? 3000),
+    speakMode: localStorage.getItem(LS_KEYS.speakMode) || 'all',
+    maskName: localStorage.getItem(LS_KEYS.maskName) === '1',
+    audioUnlocked: false,
+    audioCtx: null,
+    idVoice: null,
+    voicesLoaded: false,
+    speechQueue: [],
+    isSpeaking: false,
+    spotlightTimer: null,
+    wakeLock: null,
+    adminPin: sessionStorage.getItem(LS_KEYS.adminPin) || '',
+    broadcast: null,
+    lastSyncClock: '',
+    confirmCb: null
   };
 
-  function emptySummary() {
-    return { total: 0, menunggu_non_nakes: 0, menunggu_nakes: 0, selesai: 0, batal: 0, rujukan: 0 };
+  // ==========================================================================
+  // DOM HELPERS & UTILITIES (ZERO-SAFE!)
+  // ==========================================================================
+  const $ = (id) => document.getElementById(id);
+
+  function todayLocal() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
   }
 
-  /* ===========================
-   * INITIALIZATION
-   * =========================== */
-
-  function init() {
-    applyTheme(localStorage.getItem(KEYS.THEME) || 'dark');
-    state.monitorPrivacy = localStorage.getItem(KEYS.MON_PRIVACY) === '1';
-    state.monitorSound = localStorage.getItem(KEYS.MON_SOUND) !== '0';
-    const savedInt = localStorage.getItem(KEYS.MON_INTERVAL);
-    state.monitorIntervalSec = savedInt !== null ? Number(savedInt) : Number(CFG.REFRESH_SEC || 15);
-    if (isNaN(state.monitorIntervalSec)) state.monitorIntervalSec = 15;
-
-    detectMode();
-    state.selectedPosyanduId = localStorage.getItem(KEYS.POSYANDU) || '';
-
-    el('globalDate').value = state.tanggal;
-    el('repStart').value = state.tanggal;
-    el('repEnd').value = state.tanggal;
-    el('monInterval').value = String(state.monitorIntervalSec);
-
-    if (sessionStorage.getItem(KEYS.ADMIN_OK) === '1') {
-      state.adminUnlocked = true;
-      state.adminPin = sessionStorage.getItem(KEYS.ADMIN_PIN) || '';
-    }
-
-    if (state.mode !== 'unconfigured') {
-      loadCache();
-    }
-
-    bindEvents();
-    updateConnectionUi(state.mode === 'unconfigured' ? 'unconfigured' : 'connecting');
-    updateMonitorButtons();
-    updatePendingBanner();
-    renderAll();
-
-    if (state.mode !== 'unconfigured') {
-      syncBootstrap(false);
-    }
-
-    startClock();
-    restartMonitorTimer();
-    registerServiceWorker();
+  function nowClockStr() {
+    const d = new Date();
+    return [d.getHours(), d.getMinutes(), d.getSeconds()]
+      .map((x) => String(x).padStart(2, '0')).join(':');
   }
 
-  function detectMode() {
-    if (window.google && window.google.script && window.google.script.run) {
-      state.mode = 'gas-native';
-      state.apiUrl = '';
-      return;
-    }
-    const url = String(CFG.API_URL || '').trim();
-    if (isValidGasUrl(url)) {
-      state.mode = 'fetch-api';
-      state.apiUrl = url;
+  function pad2(n) {
+    const x = parseInt(n, 10) || 0;
+    return x < 10 ? '0' + x : String(x);
+  }
+
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  // Zero-safe number parser: "" -> "", "0" -> 0, "12,5" -> 12.5
+  function parseOptionalNum(val) {
+    if (val === null || val === undefined || val === '') return '';
+    if (typeof val === 'number') return Number.isFinite(val) ? val : '';
+    const s = String(val).trim().replace(',', '.');
+    if (s === '') return '';
+    const n = Number(s);
+    return Number.isFinite(n) ? n : '';
+  }
+
+  function hasNum(val) {
+    return val !== '' && val !== null && val !== undefined && Number.isFinite(Number(val));
+  }
+
+  function fmtNum(val, unit = '') {
+    if (!hasNum(val)) return '—';
+    const n = Number(val);
+    const txt = Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+    return unit ? `${txt} ${unit}` : txt;
+  }
+
+  function formatAge(dobStr) {
+    if (!dobStr) return '';
+    const dob = new Date(dobStr + 'T00:00:00');
+    if (isNaN(dob.getTime())) return '';
+    const now = new Date();
+    let years = now.getFullYear() - dob.getFullYear();
+    let months = now.getMonth() - dob.getMonth();
+    let days = now.getDate() - dob.getDate();
+    if (days < 0) months--;
+    if (months < 0) { years--; months += 12; }
+    if (years < 0) return 'Tanggal tidak valid';
+    if (years === 0) return `${months} bln`;
+    if (years < 5) return `${years} th ${months} bln`;
+    return `${years} th`;
+  }
+
+  function timeToMinutes(tStr) {
+    if (!tStr) return null;
+    const m = String(tStr).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]) + (Number(m[3] || 0) / 60);
+  }
+
+  function waitMinutes(startTime, endTime = null) {
+    const s = timeToMinutes(startTime);
+    if (s === null) return null;
+    let e;
+    if (endTime) {
+      e = timeToMinutes(endTime);
     } else {
-      state.mode = 'unconfigured';
-      state.apiUrl = '';
+      const now = new Date();
+      e = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
     }
+    if (e === null) return null;
+    const diff = e - s;
+    return diff >= 0 ? diff : null;
   }
 
-  function isValidGasUrl(url) {
-    return /^https:\/\/script\.(google|googleusercontent)\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec/.test(String(url || '').trim());
+  function fmtDuration(mins) {
+    if (mins === null || mins === undefined || !Number.isFinite(mins)) return '—';
+    const r = Math.round(mins);
+    if (r < 1) return '< 1 mnt';
+    if (r < 60) return `${r} mnt`;
+    const h = Math.floor(r / 60);
+    const m = r % 60;
+    return `${h} j ${m} mnt`;
   }
 
-  function registerServiceWorker() {
-    if (state.mode === 'gas-native') return;
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      navigator.serviceWorker.register('./sw.js?v=3.0.0').catch(() => {});
+  function calcImt(bbVal, tbVal) {
+    if (!hasNum(bbVal) || !hasNum(tbVal)) return { value: null, label: '—', cls: '' };
+    const bb = Number(bbVal);
+    const tb = Number(tbVal);
+    if (bb === 0 || tb === 0) {
+      return { value: null, label: '— (BB/TB diisi 0)', cls: 'warn' };
     }
+    if (bb < 0 || tb < 0) return { value: null, label: 'Nilai tidak valid', cls: 'danger' };
+    const m = tb / 100;
+    const imt = bb / (m * m);
+    let kat = 'Normal';
+    let cls = 'ok';
+    if (imt < 18.5) { kat = 'Kurus'; cls = 'warn'; }
+    else if (imt >= 25 && imt < 30) { kat = 'Gemuk'; cls = 'warn'; }
+    else if (imt >= 30) { kat = 'Obesitas'; cls = 'danger'; }
+    return { value: imt, label: `${imt.toFixed(1)} (${kat})`, cls };
   }
 
-  /* ===========================
-   * API ADAPTER
-   * =========================== */
+  function evalVital(sisVal, diaVal, gulaVal) {
+    const notes = [];
+    let cls = '';
+    const sisHas = hasNum(sisVal);
+    const diaHas = hasNum(diaVal);
+    const gulaHas = hasNum(gulaVal);
 
-  async function apiCall(action, payload = {}, options = {}) {
-    if (state.mode === 'unconfigured') {
-      throw new Error('URL API belum diisi oleh programmer di file config.js.');
+    if (sisHas && diaHas) {
+      const s = Number(sisVal), d = Number(diaVal);
+      if (s === 0 && d === 0) {
+        notes.push('Tensi: 0 (dilewati)');
+      } else if (s > 0 && d > 0) {
+        if (s >= 140 || d >= 90) { notes.push('Tensi Tinggi'); cls = 'danger'; }
+        else if (s >= 130 || d >= 85) { notes.push('Tensi Pra-Tinggi'); cls = cls || 'warn'; }
+        else if (s < 90 || d < 60) { notes.push('Tensi Rendah'); cls = cls || 'warn'; }
+        else { notes.push('Tensi Normal'); cls = cls || 'ok'; }
+      }
     }
-
-    const body = Object.assign({ action }, payload);
-
-    if (state.mode === 'gas-native') {
-      return new Promise((resolve, reject) => {
-        window.google.script.run
-          .withSuccessHandler((res) => {
-            if (!res || res.ok === false) reject(new Error((res && res.error) || 'Permintaan gagal di server.'));
-            else resolve(res);
-          })
-          .withFailureHandler((err) => reject(new Error((err && err.message) || String(err))))
-          .apiDispatch(body);
-      });
-    }
-
-    const readOnly = ['ping', 'bootstrap', 'listPosyandu', 'listPeserta', 'queue', 'history', 'report'].includes(action);
-    try {
-      let res;
-      if (readOnly && options.preferGet) {
-        const qs = new URLSearchParams({ action, payload: JSON.stringify(payload) }).toString();
-        res = await fetch(state.apiUrl + (state.apiUrl.includes('?') ? '&' : '?') + qs, {
-          method: 'GET',
-          redirect: 'follow',
-        });
+    if (gulaHas) {
+      const g = Number(gulaVal);
+      if (g === 0) {
+        notes.push('GDS: 0 (dilewati)');
+      } else if (g >= 200) {
+        notes.push('GDS Tinggi');
+        cls = 'danger';
+      } else if (g < 70) {
+        notes.push('GDS Rendah');
+        cls = 'danger';
       } else {
-        // text/plain mencegah CORS preflight OPTIONS di Google Apps Script
-        res = await fetch(state.apiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(body),
-          redirect: 'follow',
-        });
-      }
-      const text = await res.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch (e) {
-        throw new Error('Respon server bukan JSON. Pastikan deployment Web App diatur ke "Anyone" dan URL berakhiran /exec.');
-      }
-      if (!data || data.ok === false) {
-        throw new Error((data && data.error) || 'Server mengembalikan kesalahan.');
-      }
-      return data;
-    } catch (err) {
-      if (readOnly && !options.preferGet) {
-        return apiCall(action, payload, { preferGet: true });
-      }
-      throw err;
-    }
-  }
-
-  /* ===========================
-   * OFFLINE PENDING QUEUE
-   * =========================== */
-
-  function getPending() {
-    try { return JSON.parse(localStorage.getItem(KEYS.PENDING) || '[]'); } catch { return []; }
-  }
-  function pushPending(action, payload, label) {
-    const q = getPending();
-    q.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 6), action, payload, label, at: new Date().toISOString() });
-    localStorage.setItem(KEYS.PENDING, JSON.stringify(q));
-    updatePendingBanner();
-  }
-  function updatePendingBanner() {
-    const q = getPending();
-    const banner = el('pendingBanner');
-    if (q.length > 0 && state.mode !== 'unconfigured') {
-      el('pendingText').textContent = `${q.length} perubahan menunggu koneksi internet untuk dikirim ke Google Sheets.`;
-      banner.style.display = 'flex';
-    } else {
-      banner.style.display = 'none';
-    }
-  }
-  async function flushPending() {
-    const q = getPending();
-    if (!q.length) return;
-    const btn = el('btnFlushPending');
-    btn.disabled = true;
-    btn.textContent = 'Mengirim...';
-    const remaining = [];
-    let sent = 0;
-    for (const item of q) {
-      try {
-        await apiCall(item.action, item.payload);
-        sent++;
-      } catch (e) {
-        remaining.push(item);
+        notes.push('GDS Normal');
+        cls = cls || 'ok';
       }
     }
-    localStorage.setItem(KEYS.PENDING, JSON.stringify(remaining));
-    btn.disabled = false;
-    btn.textContent = 'Kirim Ulang';
-    updatePendingBanner();
-    if (sent > 0) toast(`${sent} data berhasil dikirim ke Google Sheets.`, 'ok');
-    if (remaining.length > 0) toast(`${remaining.length} data belum terkirim. Cek koneksi internet.`, 'warn');
-    syncBootstrap(false);
+    if (!notes.length) return { label: 'Isi nilai > 0 untuk evaluasi', cls: '' };
+    return { label: notes.join(' • '), cls };
   }
 
-  /* ===========================
-   * CACHE & SYNC
-   * =========================== */
-
-  function saveCache() {
-    try {
-      localStorage.setItem(KEYS.CACHE, JSON.stringify({
-        apiUrl: state.apiUrl,
-        spreadsheetTitle: state.spreadsheetTitle,
-        dbCounts: state.dbCounts,
-        posyandu: state.posyandu,
-        peserta: state.peserta,
-        queue: state.queue,
-        summary: state.summary,
-        lastSync: state.lastSync,
-        tanggal: state.tanggal,
-        posyanduId: state.selectedPosyanduId,
-      }));
-    } catch (e) {}
+  function maskDisplayName(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    if (!state.maskName) return clean;
+    const parts = clean.split(/\s+/);
+    return parts.map((p) => (p.length <= 2 ? p[0] + '*' : p.slice(0, 2) + '***')).join(' ');
   }
 
-  function loadCache() {
-    try {
-      const c = JSON.parse(localStorage.getItem(KEYS.CACHE) || 'null');
-      if (!c || (state.mode === 'fetch-api' && c.apiUrl !== state.apiUrl)) return;
-      state.spreadsheetTitle = c.spreadsheetTitle || '';
-      state.dbCounts = c.dbCounts || state.dbCounts;
-      state.posyandu = c.posyandu || [];
-      state.peserta = c.peserta || [];
-      if (c.tanggal === state.tanggal && (!state.selectedPosyanduId || c.posyanduId === state.selectedPosyanduId)) {
-        state.queue = c.queue || [];
-        state.summary = c.summary || emptySummary();
-      }
-      state.lastSync = c.lastSync || '';
-    } catch (e) {}
+  // Konversi angka -> kata Bahasa Indonesia agar TTS tidak pernah membaca ala Inggris
+  function angkaTerbilang(n) {
+    const x = Math.floor(Math.abs(Number(n) || 0));
+    const satuan = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+    if (x === 0) return 'nol';
+    if (x < 12) return satuan[x];
+    if (x < 20) return satuan[x - 10] + ' belas';
+    if (x < 100) {
+      const pul = Math.floor(x / 10);
+      const sisa = x % 10;
+      return satuan[pul] + ' puluh' + (sisa ? ' ' + angkaTerbilang(sisa) : '');
+    }
+    if (x < 200) return 'seratus' + (x - 100 ? ' ' + angkaTerbilang(x - 100) : '');
+    if (x < 1000) {
+      const rat = Math.floor(x / 100);
+      const sisa = x % 100;
+      return satuan[rat] + ' ratus' + (sisa ? ' ' + angkaTerbilang(sisa) : '');
+    }
+    if (x < 2000) return 'seribu' + (x - 1000 ? ' ' + angkaTerbilang(x - 1000) : '');
+    if (x < 1000000) {
+      const rib = Math.floor(x / 1000);
+      const sisa = x % 1000;
+      return angkaTerbilang(rib) + ' ribu' + (sisa ? ' ' + angkaTerbilang(sisa) : '');
+    }
+    return String(x);
   }
 
-  async function syncBootstrap(showToast = false) {
-    if (state.mode === 'unconfigured' || state.isSyncing) return;
-    state.isSyncing = true;
-    el('btnSync').classList.add('spinning');
+  function hasZeroMeasurement(k) {
+    const fields = ['berat_badan_kg', 'tinggi_badan_cm', 'lingkar_kepala_cm', 'lingkar_lengan_cm', 'lingkar_perut_cm', 'sistolik_mmhg', 'diastolik_mmhg', 'gula_darah'];
+    return fields.filter((f) => hasNum(k[f]) && Number(k[f]) === 0);
+  }
+
+  function getApiUrl() {
+    const override = (localStorage.getItem(LS_KEYS.apiOverride) || '').trim();
+    if (override) return override;
+    return String(CFG.API_URL || '').trim();
+  }
+
+  function isConfigured() {
+    const url = getApiUrl();
+    return Boolean(url && /^https:\/\/script\.google\.com\//.test(url) && !url.includes('TEMPEL_URL'));
+  }
+
+  function toast(msg, type = 'ok', ms = 3600) {
+    const wrap = $('toastContainer');
+    if (!wrap) return;
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transform = 'translateX(16px)';
+      el.style.transition = 'all 0.2s ease';
+      setTimeout(() => el.remove(), 220);
+    }, ms);
+  }
+
+  function openModal(id) {
+    const el = $(id);
+    if (el) el.style.display = 'grid';
+  }
+  function closeModal(id) {
+    const el = $(id);
+    if (el) el.style.display = 'none';
+  }
+
+  function askConfirm(title, message, onYes) {
+    $('confirmTitle').textContent = title;
+    $('confirmMessage').textContent = message;
+    state.confirmCb = onYes;
+    openModal('confirmModal');
+  }
+
+  function markFresh(id) {
+    if (!id) return;
+    state.freshIds.set(String(id), Date.now() + 6000);
+  }
+  function isFresh(id) {
+    const exp = state.freshIds.get(String(id));
+    if (!exp) return false;
+    if (Date.now() > exp) { state.freshIds.delete(String(id)); return false; }
+    return true;
+  }
+
+  // ==========================================================================
+  // AUDIO CHIME + INDONESIAN VOICE ENGINE (Web Audio + Web Speech API)
+  // ==========================================================================
+  function ensureAudioCtx() {
+    if (!state.audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) state.audioCtx = new AC();
+    }
+    if (state.audioCtx && state.audioCtx.state === 'suspended') {
+      state.audioCtx.resume().catch(() => {});
+    }
+    return state.audioCtx;
+  }
+
+  function playChime(kind = 'call') {
+    if (!state.audioUnlocked && kind === 'call') return;
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
     try {
-      const res = await apiCall('bootstrap', {
-        tanggal_kunjungan: state.tanggal,
-        posyandu_id: state.selectedPosyanduId,
+      const now = ctx.currentTime;
+      const notes = kind === 'soft'
+        ? [{ f: 659.25, t: 0, d: 0.14, g: 0.08 }, { f: 880, t: 0.12, d: 0.18, g: 0.07 }]
+        : [{ f: 659.25, t: 0, d: 0.25, g: 0.18 }, { f: 523.25, t: 0.24, d: 0.42, g: 0.18 }];
+      notes.forEach((n) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(n.f, now + n.t);
+        gain.gain.setValueAtTime(0.0001, now + n.t);
+        gain.gain.exponentialRampToValueAtTime(n.g, now + n.t + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.d);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + n.t);
+        osc.stop(now + n.t + n.d + 0.05);
       });
-      state.spreadsheetTitle = res.spreadsheetTitle || state.spreadsheetTitle;
-      state.dbCounts = res.counts || state.dbCounts;
-      state.posyandu = res.posyandu || [];
-      state.peserta = res.peserta || [];
-      state.queue = res.queue || [];
-      state.summary = res.summary || computeSummary(state.queue);
-      state.lastSync = getLocalTime();
-
-      const activePos = state.posyandu.filter((p) => String(p.status_aktif || 'AKTIF').toUpperCase() !== 'NONAKTIF');
-      if (activePos.length > 0 && !activePos.some((p) => p.id === state.selectedPosyanduId)) {
-        state.selectedPosyanduId = activePos[0].id;
-        localStorage.setItem(KEYS.POSYANDU, state.selectedPosyanduId);
-        const qRes = await apiCall('queue', {
-          tanggal_kunjungan: state.tanggal,
-          posyandu_id: state.selectedPosyanduId,
-        });
-        state.queue = qRes.items || [];
-        state.summary = qRes.summary || computeSummary(state.queue);
-      }
-
-      saveCache();
-      updateConnectionUi('ok');
-      renderAll();
-      if (state.activeTab === 'rekap') loadReport(false);
-      if (showToast) toast('Data berhasil dimuat.', 'ok');
-    } catch (err) {
-      updateConnectionUi('offline');
-      if (showToast) toast('Gagal memuat data: ' + err.message, 'error');
-    } finally {
-      state.isSyncing = false;
-      el('btnSync').classList.remove('spinning');
-    }
+    } catch (_) {}
   }
 
-  async function syncQueueOnly() {
-    if (state.mode === 'unconfigured' || state.isSyncing) return;
-    try {
-      const res = await apiCall('queue', {
-        tanggal_kunjungan: state.tanggal,
-        posyandu_id: state.selectedPosyanduId,
-      });
-      state.queue = res.items || [];
-      state.summary = res.summary || computeSummary(state.queue);
-      state.lastSync = getLocalTime();
-      saveCache();
-      updateConnectionUi('ok');
-      renderAll();
-    } catch (err) {
-      updateConnectionUi('offline');
-    }
+  function pickIndonesianVoice() {
+    if (!('speechSynthesis' in window)) return null;
+    const voices = window.speechSynthesis.getVoices() || [];
+    if (voices.length) state.voicesLoaded = true;
+
+    const norm = (v) => String(v.lang || '').replace('_', '-').toLowerCase();
+    const isGoogleId = (v) => norm(v) === 'id-id' && /google|indonesia/i.test(v.name || '');
+
+    return (
+      voices.find(isGoogleId) ||
+      voices.find((v) => norm(v) === 'id-id' && v.localService) ||
+      voices.find((v) => norm(v) === 'id-id') ||
+      voices.find((v) => norm(v).startsWith('id')) ||
+      voices.find((v) => /bahasa indonesia|indonesian/i.test(v.name || '')) ||
+      null
+    );
   }
 
-  function updateConnectionUi(status) {
-    const dot = el('connDot');
-    const text = el('connText');
-    const cfgBanner = el('configBanner');
-    dot.className = 'status-dot';
-
-    if (state.mode === 'unconfigured' || status === 'unconfigured') {
-      dot.classList.add('warn');
-      text.textContent = 'API Belum Diisi';
-      cfgBanner.style.display = 'flex';
+  function updateVoiceStatusUI() {
+    const pill = $('voiceStatusPill');
+    const btn = $('btnMonSound');
+    if (btn) {
+      btn.textContent = state.audioUnlocked ? '🔊 Suara Indonesia: AKTIF' : '🔇 Aktifkan Suara Indonesia';
+      btn.classList.toggle('primary', !state.audioUnlocked);
+      btn.classList.toggle('ghost', state.audioUnlocked);
+    }
+    const hint = $('audioUnlockHint');
+    if (hint) {
+      hint.style.background = state.audioUnlocked ? 'var(--emerald-bg)' : '';
+    }
+    if (!pill) return;
+    if (!('speechSynthesis' in window)) {
+      pill.textContent = 'Browser tidak mendukung TTS';
+      pill.className = 'voice-pill warn';
       return;
     }
-
-    cfgBanner.style.display = 'none';
-    if (status === 'offline') {
-      dot.classList.add('offline');
-      text.textContent = 'Koneksi Terputus';
-    } else if (status === 'connecting') {
-      dot.classList.add('warn');
-      text.textContent = 'Menghubungkan...';
+    state.idVoice = pickIndonesianVoice();
+    if (state.idVoice) {
+      pill.textContent = `Voice ID: ${state.idVoice.name}`;
+      pill.className = 'voice-pill ready';
+    } else if (state.voicesLoaded) {
+      pill.textContent = 'Voice id-ID tidak terdeteksi — pakai default ID';
+      pill.className = 'voice-pill warn';
     } else {
-      dot.classList.add('live');
-      text.textContent = state.mode === 'gas-native' ? 'Terhubung (Apps Script)' : 'Terhubung Google Sheets';
+      pill.textContent = 'Menunggu daftar suara perangkat...';
+      pill.className = 'voice-pill';
     }
   }
 
-  /* ===========================
-   * RENDERERS
-   * =========================== */
+  function initVoiceEngine() {
+    if ('speechSynthesis' in window) {
+      updateVoiceStatusUI();
+      if (typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', updateVoiceStatusUI);
+      }
+      window.speechSynthesis.onvoiceschanged = updateVoiceStatusUI;
+    } else {
+      updateVoiceStatusUI();
+    }
+  }
+
+  function unlockAudio() {
+    state.audioUnlocked = true;
+    ensureAudioCtx();
+    playChime('soft');
+    if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.resume();
+        const warm = new SpeechSynthesisUtterance('');
+        warm.lang = CFG.DEFAULT_VOICE_LANG || 'id-ID';
+        warm.volume = 0;
+        window.speechSynthesis.speak(warm);
+      } catch (_) {}
+      setTimeout(updateVoiceStatusUI, 250);
+    }
+    updateVoiceStatusUI();
+    toast('Audio & suara Bahasa Indonesia diaktifkan di perangkat ini.');
+  }
+
+  function enqueueSpeech(text, withChime = true) {
+    if (!text) return;
+    state.speechQueue.push({ text, withChime });
+    processSpeechQueue();
+  }
+
+  function processSpeechQueue() {
+    if (state.isSpeaking || !state.speechQueue.length) return;
+    if (!('speechSynthesis' in window)) {
+      state.speechQueue = [];
+      return;
+    }
+    const job = state.speechQueue.shift();
+    state.isSpeaking = true;
+
+    const startSpeak = () => {
+      try {
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+        const utter = new SpeechSynthesisUtterance(job.text);
+        const voice = state.idVoice || pickIndonesianVoice();
+        state.idVoice = voice;
+        if (voice) utter.voice = voice;
+        utter.lang = (CFG.DEFAULT_VOICE_LANG || 'id-ID');
+        utter.rate = Number(CFG.DEFAULT_VOICE_RATE || 0.92);
+        utter.pitch = Number(CFG.DEFAULT_VOICE_PITCH || 1.0);
+        utter.volume = 1.0;
+
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(safety);
+          state.isSpeaking = false;
+          setTimeout(processSpeechQueue, 250);
+        };
+        const safety = setTimeout(done, 12000);
+        utter.onend = done;
+        utter.onerror = done;
+        window.speechSynthesis.speak(utter);
+      } catch (_) {
+        state.isSpeaking = false;
+        setTimeout(processSpeechQueue, 300);
+      }
+    };
+
+    if (job.withChime) {
+      playChime('call');
+      setTimeout(startSpeak, 650);
+    } else {
+      startSpeak();
+    }
+  }
+
+  function buildAnnouncementText(nomor, nama, targetStatus, kind = 'call') {
+    const numWord = angkaTerbilang(nomor);
+    const namePart = state.maskName || !nama ? '' : ` atas nama ${nama},`;
+    if (targetStatus === 'MENUNGGU_NON_NAKES') {
+      return kind === 'new'
+        ? `Antrean baru. Nomor antrean ${numWord},${namePart} silakan menuju meja non nakes.`
+        : `Panggilan. Nomor antrean ${numWord},${namePart} silakan menuju meja non nakes.`;
+    }
+    if (targetStatus === 'MENUNGGU_NAKES') {
+      return `Nomor antrean ${numWord},${namePart} silakan menuju meja nakes.`;
+    }
+    if (targetStatus === 'SELESAI') {
+      return `Nomor antrean ${numWord},${namePart} layanan telah selesai. Terima kasih.`;
+    }
+    return `Nomor antrean ${numWord},${namePart} silakan menuju meja petugas.`;
+  }
+
+  function showSpotlight(label, nomor, nama, dest) {
+    const box = $('monSpotlight');
+    if (!box) return;
+    $('spotLabel').textContent = label;
+    $('spotNumber').textContent = `#${pad2(nomor)}`;
+    $('spotName').textContent = maskDisplayName(nama) || 'Peserta';
+    $('spotDest').textContent = dest;
+    box.style.display = 'block';
+    clearTimeout(state.spotlightTimer);
+    state.spotlightTimer = setTimeout(() => { box.style.display = 'none'; }, 10000);
+  }
+
+  function callPatient(k, forceSpeak = false, labelOverride = '') {
+    if (!k) return;
+    const status = k.status || 'MENUNGGU_NON_NAKES';
+    const dest = status === 'MENUNGGU_NON_NAKES'
+      ? 'Silakan menuju Meja Non-Nakes'
+      : status === 'MENUNGGU_NAKES'
+        ? 'Silakan menuju Meja Nakes'
+        : 'Layanan telah selesai';
+    showSpotlight(labelOverride || 'MEMANGGIL ANTREAN', k.nomor_antrean, k.nama, dest);
+
+    if (forceSpeak) {
+      if (!state.audioUnlocked) unlockAudio();
+      const text = buildAnnouncementText(k.nomor_antrean, k.nama, status, labelOverride.includes('BARU') ? 'new' : 'call');
+      enqueueSpeech(text, true);
+    } else if (state.audioUnlocked && state.speakMode !== 'manual') {
+      const text = buildAnnouncementText(k.nomor_antrean, k.nama, status, labelOverride.includes('BARU') ? 'new' : 'call');
+      enqueueSpeech(text, true);
+    }
+  }
+
+  // Wake Lock agar TV / HP Monitor tidak mati layar
+  async function manageWakeLock() {
+    const shouldLock = state.activeTab === 'monitor' || document.body.classList.contains('monitor-fs');
+    if (!('wakeLock' in navigator)) return;
+    try {
+      if (shouldLock && !state.wakeLock && !document.hidden) {
+        state.wakeLock = await navigator.wakeLock.request('screen');
+        state.wakeLock.addEventListener('release', () => { state.wakeLock = null; });
+      } else if (!shouldLock && state.wakeLock) {
+        await state.wakeLock.release();
+        state.wakeLock = null;
+      }
+    } catch (_) {}
+  }
+
+  // ==========================================================================
+  // API CLIENT
+  // ==========================================================================
+  function setConnStatus(mode, text) {
+    const dot = $('connDot');
+    const txt = $('connText');
+    const tm = $('connTime');
+    if (dot) dot.className = `status-dot ${mode}`;
+    if (txt) txt.textContent = text;
+    if (tm && mode === 'ok') {
+      state.lastSyncClock = nowClockStr();
+      tm.textContent = `• ${state.lastSyncClock}`;
+    }
+    const pgwChip = $('pgwLiveChip');
+    if (pgwChip) {
+      const dotCls = mode === 'ok' ? 'ok' : (mode === 'syncing' ? 'syncing' : 'err');
+      pgwChip.innerHTML = `<span class="status-dot ${dotCls}"></span> ${esc(text)}${state.lastSyncClock ? ' • ' + esc(state.lastSyncClock) : ''}`;
+    }
+  }
+
+  async function apiGet(params) {
+    const url = getApiUrl();
+    if (!isConfigured()) throw new Error('URL API belum diatur di config.js.');
+    const qs = new URLSearchParams(params).toString();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Number(CFG.REQUEST_TIMEOUT_MS || 15000));
+    try {
+      const res = await fetch(`${url}?${qs}`, { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function apiPost(payload) {
+    const url = getApiUrl();
+    if (!isConfigured()) throw new Error('URL API belum diatur di config.js.');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Number(CFG.REQUEST_TIMEOUT_MS || 15000));
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (data.ok === false) throw new Error(data.error || 'Permintaan gagal di server.');
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // ==========================================================================
+  // LIVE SYNC ENGINE (5 PERANGKAT + BROADCAST CHANNEL)
+  // ==========================================================================
+  function initBroadcastChannel() {
+    if (!CFG.ENABLE_BROADCAST_CHANNEL || !('BroadcastChannel' in window)) return;
+    try {
+      state.broadcast = new BroadcastChannel('posyandu_v31_sync');
+      state.broadcast.onmessage = (e) => {
+        const msg = e.data || {};
+        if (msg.posyandu_id === state.posyanduId && msg.tanggal === state.tanggal) {
+          checkSyncNow(true);
+        }
+      };
+    } catch (_) {}
+  }
+
+  function broadcastLocalUpdate() {
+    if (!state.broadcast) return;
+    try {
+      state.broadcast.postMessage({ posyandu_id: state.posyanduId, tanggal: state.tanggal, ts: Date.now() });
+    } catch (_) {}
+  }
+
+  function restartSyncLoop() {
+    if (state.syncTimer) clearTimeout(state.syncTimer);
+    if (!state.refreshMs || state.refreshMs <= 0 || !isConfigured()) return;
+    const delay = document.hidden ? Number(CFG.SYNC_IDLE_MS || 12000) : Number(state.refreshMs);
+    state.syncTimer = setTimeout(async () => {
+      await checkSyncNow(false);
+      restartSyncLoop();
+    }, delay);
+  }
+
+  async function bootstrapApp(showSpin = true) {
+    if (!isConfigured()) {
+      setConnStatus('err', 'API belum dikonfigurasi');
+      const b = $('setupBanner');
+      if (b) {
+        b.style.display = 'flex';
+        b.innerHTML = '<span>⚠️ <strong>URL Web App belum diisi.</strong> Tempel URL deployment <code>/exec</code> di file <code>config.js</code> atau isi melalui menu <strong>Admin → Override URL API</strong>.</span>';
+      }
+      renderAll();
+      return;
+    }
+    const b = $('setupBanner');
+    if (b) b.style.display = 'none';
+
+    const syncBtn = $('btnSync');
+    if (showSpin && syncBtn) syncBtn.classList.add('spinning');
+    setConnStatus('syncing', 'Memuat data...');
+
+    try {
+      const data = await apiGet({
+        action: 'bootstrap',
+        posyandu_id: state.posyanduId || '',
+        tanggal: state.tanggal
+      });
+      if (!data.ok) throw new Error(data.error || 'Gagal memuat data awal.');
+
+      state.posyanduList = data.posyandu || [];
+      if (!state.posyanduId && data.active_posyandu_id) {
+        state.posyanduId = data.active_posyandu_id;
+        localStorage.setItem(LS_KEYS.posyanduId, state.posyanduId);
+      }
+      // Fallback jika posyanduId tersimpan tidak ditemukan lagi
+      if (state.posyanduList.length && !state.posyanduList.some((p) => p.id === state.posyanduId)) {
+        const active = state.posyanduList.find((p) => String(p.status_aktif).toUpperCase() === 'AKTIF') || state.posyanduList[0];
+        state.posyanduId = active.id;
+        localStorage.setItem(LS_KEYS.posyanduId, state.posyanduId);
+      }
+
+      state.pesertaList = data.peserta || [];
+      state.queue = data.queue || [];
+
+      const sync = data.sync || {};
+      state.syncV = Number(sync.v || 0);
+      state.masterV = Number(sync.master_v || 0);
+      state.events = (sync.events || []).slice().reverse();
+      // Tandai event lama sebagai sudah dilihat agar tidak berbunyi massal saat baru buka halaman
+      (sync.events || []).forEach((ev) => state.seenEventIds.add(ev.id));
+      state.syncBootstrapped = true;
+
+      renderPosyanduSelects();
+      renderAll();
+      setConnStatus('ok', `Live (${Math.round(state.refreshMs / 1000) || 0}s)`);
+      restartSyncLoop();
+    } catch (err) {
+      setConnStatus('err', 'Gagal terhubung');
+      toast('Gagal memuat data: ' + err.message, 'err', 5000);
+    } finally {
+      if (syncBtn) syncBtn.classList.remove('spinning');
+    }
+  }
+
+  async function refreshQueueOnly(triggerEvents = []) {
+    if (state.isLoadingQueue || !isConfigured()) return;
+    state.isLoadingQueue = true;
+    try {
+      const data = await apiGet({
+        action: 'getQueue',
+        posyandu_id: state.posyanduId,
+        tanggal: state.tanggal
+      });
+      if (!data.ok) return;
+      state.queue = data.queue || [];
+      if (data.sync) {
+        state.syncV = Number(data.sync.v || state.syncV);
+        state.masterV = Number(data.sync.master_v || state.masterV);
+        state.events = (data.sync.events || []).slice().reverse();
+      }
+
+      // Highlight peserta baru/berubah
+      triggerEvents.forEach((ev) => {
+        if (ev.kunjungan_id) markFresh(ev.kunjungan_id);
+      });
+
+      renderAll();
+      setConnStatus('ok', state.refreshMs > 0 ? `Live (${Math.round(state.refreshMs / 1000)}s)` : 'Terhubung');
+
+      // Jalankan notifikasi / suara sesuai peran perangkat
+      handleIncomingEvents(triggerEvents);
+    } catch (err) {
+      setConnStatus('err', 'Koneksi terganggu');
+    } finally {
+      state.isLoadingQueue = false;
+    }
+  }
+
+  async function checkSyncNow(force = false) {
+    if (state.isCheckingSync || !isConfigured()) return;
+    if (!state.syncBootstrapped) {
+      await bootstrapApp(false);
+      return;
+    }
+    state.isCheckingSync = true;
+    try {
+      const ping = await apiGet({
+        action: 'ping',
+        posyandu_id: state.posyanduId,
+        tanggal: state.tanggal,
+        v: state.syncV,
+        master_v: state.masterV
+      });
+      if (!ping.ok) return;
+
+      const freshEvents = (ping.events || []).filter((ev) => !state.seenEventIds.has(ev.id));
+      freshEvents.forEach((ev) => state.seenEventIds.add(ev.id));
+
+      if (ping.master_changed || force) {
+        const [pesRes, posRes] = await Promise.all([
+          apiGet({ action: 'getPeserta' }),
+          apiGet({ action: 'getPosyandu' })
+        ]);
+        if (pesRes.ok) state.pesertaList = pesRes.peserta || [];
+        if (posRes.ok) { state.posyanduList = posRes.posyandu || []; renderPosyanduSelects(); }
+        state.masterV = Number(ping.master_v || state.masterV);
+      }
+
+      if (ping.changed || freshEvents.length || force) {
+        state.syncV = Number(ping.v || state.syncV);
+        await refreshQueueOnly(freshEvents);
+      } else {
+        setConnStatus('ok', state.refreshMs > 0 ? `Live (${Math.round(state.refreshMs / 1000)}s)` : 'Terhubung');
+      }
+    } catch (_) {
+      setConnStatus('err', 'Offline / retry');
+    } finally {
+      state.isCheckingSync = false;
+    }
+  }
+
+  function handleIncomingEvents(events) {
+    if (!events || !events.length) return;
+    events.forEach((ev) => {
+      if (ev.type === 'NEW_QUEUE') {
+        const shouldAlertToast = (state.activeTab === 'nonnakes' || state.role === 'nonnakes' || state.activeTab === 'pengawas' || state.role === 'pengawas' || state.activeTab === 'monitor');
+        if (shouldAlertToast) {
+          toast(`Antrean baru #${pad2(ev.nomor_antrean)}: ${ev.nama}`, 'ok', 4200);
+          if (state.role === 'nonnakes' || state.activeTab === 'nonnakes') playChime('soft');
+        }
+        if (state.activeTab === 'monitor' || state.role === 'monitor') {
+          showSpotlight('ANTREAN BARU MASUK', ev.nomor_antrean, ev.nama, 'Silakan menuju Meja Non-Nakes');
+          if (state.audioUnlocked && state.speakMode !== 'manual') {
+            enqueueSpeech(buildAnnouncementText(ev.nomor_antrean, ev.nama, 'MENUNGGU_NON_NAKES', 'new'), true);
+          }
+        }
+      } else if (ev.type === 'TO_NAKES') {
+        if (state.activeTab === 'nakes' || state.role === 'nakes' || state.activeTab === 'pengawas') {
+          toast(`Antrean #${pad2(ev.nomor_antrean)} (${ev.nama}) masuk ke Nakes`, 'warn', 4200);
+          if (state.role === 'nakes' || state.activeTab === 'nakes') playChime('soft');
+        }
+        if (state.activeTab === 'monitor' || state.role === 'monitor') {
+          showSpotlight('MENUNGGU MEJA NAKES', ev.nomor_antrean, ev.nama, 'Silakan menuju Meja Nakes');
+          if (state.audioUnlocked && state.speakMode !== 'manual') {
+            enqueueSpeech(buildAnnouncementText(ev.nomor_antrean, ev.nama, 'MENUNGGU_NAKES', 'call'), true);
+          }
+        }
+      } else if (ev.type === 'DONE') {
+        if (state.activeTab === 'pengawas' || state.role === 'pengawas') {
+          toast(`Selesai: #${pad2(ev.nomor_antrean)} (${ev.nama})`, 'info', 3000);
+        }
+      } else if (ev.type === 'BATAL') {
+        if (state.activeTab === 'pengawas' || state.activeTab === 'nonnakes' || state.activeTab === 'nakes') {
+          toast(`Dibatalkan: #${pad2(ev.nomor_antrean)} (${ev.nama})`, 'warn', 3500);
+        }
+      }
+    });
+  }
+
+  // ==========================================================================
+  // RENDERING
+  // ==========================================================================
+  function renderPosyanduSelects() {
+    const gSel = $('globalPosyandu');
+    const rSel = $('repPosyandu');
+    const activeList = state.posyanduList.filter((p) => String(p.status_aktif || 'AKTIF').toUpperCase() === 'AKTIF');
+    const listToShow = activeList.length ? activeList : state.posyanduList;
+
+    if (gSel) {
+      gSel.innerHTML = listToShow.length
+        ? listToShow.map((p) => `<option value="${esc(p.id)}" ${p.id === state.posyanduId ? 'selected' : ''}>${esc(p.nama)}${p.rw ? ' (RW ' + esc(p.rw) + ')' : ''}</option>`).join('')
+        : '<option value="">Belum ada Posyandu</option>';
+    }
+    if (rSel) {
+      const prev = rSel.value;
+      rSel.innerHTML = `<option value="">Semua Posyandu</option>` +
+        state.posyanduList.map((p) => `<option value="${esc(p.id)}" ${p.id === prev ? 'selected' : ''}>${esc(p.nama)}</option>`).join('');
+    }
+  }
 
   function renderAll() {
-    renderPosyanduSelects();
-    renderKpis();
-    renderBadges();
-    renderPesertaSearch();
+    renderKPIsAndBadges();
+    renderSearchPeserta();
     renderDaftarQueue();
     renderNonNakesQueue();
+    renderNonNakesForm();
     renderNakesQueue();
+    renderNakesForm();
     renderMonitor();
-    renderAdminView();
+    renderPengawas();
+    if (state.adminPin) renderAdminPosyandu();
   }
 
-  function renderPosyanduSelects() {
-    const active = state.posyandu.filter((p) => String(p.status_aktif || 'AKTIF').toUpperCase() !== 'NONAKTIF');
-    const list = active.length ? active : state.posyandu;
-    const gSel = el('globalPosyandu');
-    gSel.innerHTML = list.length
-      ? list.map((p) => `<option value="${esc(p.id)}">${esc(p.nama)}${p.rw ? ' (RW ' + esc(p.rw) + ')' : ''}</option>`).join('')
-      : '<option value="">Belum ada Posyandu</option>';
-    if (state.selectedPosyanduId && list.some((p) => p.id === state.selectedPosyanduId)) {
-      gSel.value = state.selectedPosyanduId;
-    }
-
-    const rSel = el('repPosyandu');
-    const prevR = rSel.value;
-    rSel.innerHTML = '<option value="">Semua Posyandu</option>' +
-      state.posyandu.map((p) => `<option value="${esc(p.id)}">${esc(p.nama)}${p.rw ? ' (RW ' + esc(p.rw) + ')' : ''}</option>`).join('');
-    if (prevR) rSel.value = prevR;
+  function currentPosyanduName() {
+    const p = state.posyanduList.find((x) => x.id === state.posyanduId);
+    return p ? `${p.nama}${p.rw ? ' RW ' + p.rw : ''}` : 'Posyandu';
   }
 
-  function renderKpis() {
-    const s = state.summary;
-    el('kpiDaftarTotal').textContent = s.total;
-    el('kpiDaftarNon').textContent = s.menunggu_non_nakes;
-    el('kpiDaftarNakes').textContent = s.menunggu_nakes;
-    el('kpiDaftarDone').textContent = s.selesai;
-    el('daftarLastSync').textContent = state.lastSync ? 'Sync ' + state.lastSync : 'Belum sync';
+  function renderKPIsAndBadges() {
+    const total = state.queue.length;
+    const waitNN = state.queue.filter((k) => k.status === 'MENUNGGU_NON_NAKES').length;
+    const waitNK = state.queue.filter((k) => k.status === 'MENUNGGU_NAKES').length;
+    const done = state.queue.filter((k) => k.status === 'SELESAI').length;
+
+    $('kpiTotal').textContent = total;
+    $('kpiWaitNN').textContent = waitNN;
+    $('kpiWaitNk').textContent = waitNK;
+    $('kpiDone').textContent = done;
+
+    const bNN = $('badgeNonNakes');
+    bNN.textContent = waitNN;
+    bNN.style.display = waitNN > 0 ? 'inline-flex' : 'none';
+
+    const bNK = $('badgeNakes');
+    bNK.textContent = waitNK;
+    bNK.style.display = waitNK > 0 ? 'inline-flex' : 'none';
+
+    $('daftarCountPill').textContent = total;
+    $('daftarQueueSub').textContent = `${currentPosyanduName()} • ${state.tanggal}`;
   }
 
-  function renderBadges() {
-    const bNon = el('badgeNonNakes');
-    const bNk = el('badgeNakes');
-    bNon.textContent = state.summary.menunggu_non_nakes;
-    bNon.style.display = state.summary.menunggu_non_nakes > 0 ? 'inline-grid' : 'none';
-    bNk.textContent = state.summary.menunggu_nakes;
-    bNk.style.display = state.summary.menunggu_nakes > 0 ? 'inline-grid' : 'none';
-  }
+  function renderSearchPeserta() {
+    const listEl = $('searchResultsList');
+    const metaEl = $('searchMeta');
+    const q = ($('searchPesertaInput').value || '').trim().toLowerCase();
 
-  function renderPesertaSearch() {
-    const q = (el('searchPesertaInput').value || '').trim().toLowerCase();
-    el('pesertaCountChip').textContent = `${state.peserta.length} peserta`;
-    let items = state.peserta;
+    let matches = state.pesertaList;
     if (q) {
-      items = items.filter((p) =>
-        (p.nama || '').toLowerCase().includes(q) ||
-        (p.nomor_peserta || '').toLowerCase().includes(q) ||
-        (p.nik || '').toLowerCase().includes(q) ||
-        (p.no_hp || '').toLowerCase().includes(q) ||
-        (p.nama_ibu || '').toLowerCase().includes(q)
+      matches = matches.filter((p) =>
+        [p.nama, p.nik, p.nomor_peserta, p.no_hp, p.nama_ibu, p.alamat]
+          .some((v) => String(v || '').toLowerCase().includes(q))
       );
     }
-    const container = el('pesertaSearchList');
-    if (!items.length) {
-      container.innerHTML = `<div class="empty-state">${state.mode === 'unconfigured'
-        ? 'Menunggu programmer mengisi <code>API_URL</code> di <code>config.js</code>.'
-        : `Tidak ditemukan peserta${q ? ' untuk "' + esc(q) + '"' : ''}. Gunakan tab <strong>Peserta Baru</strong> untuk mendaftarkan.`}</div>`;
+    metaEl.textContent = q
+      ? `Menampilkan ${Math.min(matches.length, 30)} dari ${matches.length} hasil pencarian`
+      : `Total ${state.pesertaList.length} peserta terdaftar — ketik untuk menyaring`;
+
+    const slice = matches.slice(0, 30);
+    if (!slice.length) {
+      listEl.innerHTML = `<div class="empty-state"><p>${q ? 'Peserta tidak ditemukan. Klik tab "Peserta Baru" di atas.' : 'Belum ada data peserta.'}</p></div>`;
       return;
     }
-    const shown = items.slice(0, 30);
-    container.innerHTML = shown.map((p) => {
+
+    listEl.innerHTML = slice.map((p) => {
       const age = formatAge(p.tanggal_lahir);
-      const activeToday = state.queue.find((k) => k.peserta_id === p.id && k.status !== 'BATAL' && k.status !== 'SELESAI');
+      const activeQ = state.queue.find((k) => k.peserta_id === p.id && (k.status === 'MENUNGGU_NON_NAKES' || k.status === 'MENUNGGU_NAKES'));
       return `
-        <div class="peserta-row">
-          <div style="min-width:0;flex:1">
-            <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.nama)}</div>
-            <div class="q-meta">
-              <span>${esc(p.nomor_peserta || '-')}</span>
-              <span>•</span>
-              <span>${esc(p.kategori || '-')}</span>
-              <span>•</span>
-              <span>${esc(p.jenis_kelamin || '-')} / ${esc(age)}</span>
-              ${p.nama_ibu && p.nama_ibu !== '-' ? `<span>• Ibu: ${esc(p.nama_ibu)}</span>` : ''}
+        <div class="list-row">
+          <div class="row-main">
+            <div class="q-num" style="font-size:11px">${esc((p.nomor_peserta || '').replace('PST-', '#') || 'PST')}</div>
+            <div class="row-info">
+              <div class="row-title">${esc(p.nama)} <span class="chip" style="margin-left:4px;font-size:10px">${esc(p.kategori || '-')}</span></div>
+              <div class="row-sub">${esc(p.jenis_kelamin || '-')} • ${esc(age || p.tanggal_lahir || '-')}${p.nama_ibu ? ' • Ibu: ' + esc(p.nama_ibu) : ''}${p.nik ? ' • NIK: ' + esc(p.nik) : ''}</div>
             </div>
           </div>
-          <div class="btn-row" style="flex-shrink:0">
-            <button type="button" class="btn btn-sm btn-ghost" data-history-id="${esc(p.id)}" data-history-name="${esc(p.nama)}">Riwayat</button>
-            ${activeToday
-              ? `<span class="badge badge-nakes">No. ${pad2(activeToday.nomor_antrean)}</span>`
-              : `<button type="button" class="btn btn-sm btn-primary" data-enqueue-id="${esc(p.id)}">+ Antrean</button>`}
+          <div class="row-actions">
+            <button class="btn ghost sm" type="button" data-action="history" data-pid="${esc(p.id)}">Riwayat</button>
+            ${activeQ
+              ? `<span class="status-badge ${esc(activeQ.status)}">Antre #${pad2(activeQ.nomor_antrean)}</span>`
+              : `<button class="btn primary sm" type="button" data-action="queue" data-pid="${esc(p.id)}">+ Antre</button>`}
           </div>
-        </div>`;
-    }).join('') + (items.length > 30 ? `<div class="hint" style="margin-top:8px;text-align:center">Menampilkan 30 dari ${items.length} hasil. Persempit pencarian.</div>` : '');
+        </div>
+      `;
+    }).join('');
   }
 
   function renderDaftarQueue() {
-    const box = el('daftarQueueList');
+    const el = $('daftarQueueList');
     if (!state.queue.length) {
-      box.innerHTML = '<div class="empty-state">Belum ada antrean pada tanggal dan Posyandu ini.</div>';
+      el.innerHTML = `<div class="empty-state"><p>Belum ada antrean pada ${esc(state.tanggal)}.</p></div>`;
       return;
     }
-    box.innerHTML = state.queue.map((k) => `
-      <div class="queue-item" data-jump-visit="${esc(k.id)}" data-status="${esc(k.status)}">
-        <div class="q-num ${statusClass(k.status)}">${pad2(k.nomor_antrean)}</div>
-        <div class="q-body">
-          <div class="q-name">${esc(k.nama)}</div>
-          <div class="q-meta">
-            <span>${esc(k.kategori || '-')}</span>
-            <span>•</span>
-            <span>Daftar ${esc(k.waktu_daftar || '-')}</span>
+    const sorted = state.queue.slice().sort((a, b) => b.nomor_antrean - a.nomor_antrean);
+    el.innerHTML = sorted.map((k) => `
+      <div class="list-row ${isFresh(k.id) ? 'fresh-highlight' : ''}">
+        <div class="row-main">
+          <div class="q-num">#${pad2(k.nomor_antrean)}</div>
+          <div class="row-info">
+            <div class="row-title">${esc(k.nama)}</div>
+            <div class="row-sub">${esc(k.kategori || '-')} • Daftar ${esc(k.waktu_daftar || '-')}${k.nama_ibu ? ' • Ibu: ' + esc(k.nama_ibu) : ''}</div>
           </div>
         </div>
-        ${statusBadge(k.status)}
-      </div>`).join('');
+        <div class="row-actions">
+          <button class="btn ghost sm" type="button" data-action="speak" data-kid="${esc(k.id)}" title="Panggil suara">🔊</button>
+          <span class="status-badge ${esc(k.status)}">${esc(STATUS_LABEL[k.status] || k.status)}</span>
+        </div>
+      </div>
+    `).join('');
   }
 
   function renderNonNakesQueue() {
-    const q = (el('nnSearch').value || '').trim().toLowerCase();
-    const list = state.queue.filter((k) => {
-      if (k.status !== state.nnFilter) return false;
-      if (!q) return true;
-      return (k.nama || '').toLowerCase().includes(q) || String(k.nomor_antrean).includes(q);
-    });
-    el('nnListTitle').textContent = state.nnFilter === 'MENUNGGU_NON_NAKES' ? 'Antrean Menunggu Pengukuran' : 'Sudah Diukur (Menunggu Nakes)';
-    el('nnCountChip').textContent = list.length;
+    const el = $('nnQueueList');
+    let list = state.queue.slice();
+    if (state.nnFilter === 'MENUNGGU_NON_NAKES') list = list.filter((k) => k.status === 'MENUNGGU_NON_NAKES');
+    else if (state.nnFilter === 'SUDAH') list = list.filter((k) => k.status === 'MENUNGGU_NAKES' || k.status === 'SELESAI');
 
-    const box = el('nnQueueList');
     if (!list.length) {
-      box.innerHTML = '<div class="empty-state">Tidak ada peserta dalam daftar ini.</div>';
+      el.innerHTML = `<div class="empty-state"><p>Tidak ada peserta pada filter ini.</p></div>`;
       return;
     }
-    box.innerHTML = list.map((k) => `
-      <div class="queue-item ${state.selectedNnVisitId === k.id ? 'selected' : ''}" data-select-nn="${esc(k.id)}">
-        <div class="q-num ${statusClass(k.status)}">${pad2(k.nomor_antrean)}</div>
-        <div class="q-body">
-          <div class="q-name">${esc(k.nama)}</div>
-          <div class="q-meta">
-            <span>${esc(k.kategori || '-')}</span>
-            <span>•</span>
-            <span>${esc(formatAge(k.tanggal_lahir))}</span>
-            ${k.berat_badan_kg ? `<span>• BB ${esc(k.berat_badan_kg)} kg</span>` : ''}
+    el.innerHTML = list.map((k) => `
+      <div class="list-row clickable ${state.selectedNNId === k.id ? 'selected' : ''} ${isFresh(k.id) ? 'fresh-highlight' : ''}" data-select-nn="${esc(k.id)}">
+        <div class="row-main">
+          <div class="q-num">#${pad2(k.nomor_antrean)}</div>
+          <div class="row-info">
+            <div class="row-title">${esc(k.nama)}</div>
+            <div class="row-sub">${esc(k.kategori || '-')} • ${esc(formatAge(k.tanggal_lahir) || '-')} • BB: ${esc(fmtNum(k.berat_badan_kg, 'kg'))} / TB: ${esc(fmtNum(k.tinggi_badan_cm, 'cm'))}</div>
           </div>
         </div>
-        <span class="badge badge-neutral">Pilih</span>
-      </div>`).join('');
+        <span class="status-badge ${esc(k.status)}">${esc(STATUS_LABEL[k.status] || k.status)}</span>
+      </div>
+    `).join('');
+  }
+
+  function renderNonNakesForm() {
+    const k = state.queue.find((x) => x.id === state.selectedNNId);
+    const empty = $('nnEmptyState');
+    const form = $('formNonNakes');
+    const acts = $('nnHeaderActions');
+    if (!k) {
+      empty.style.display = 'block';
+      form.style.display = 'none';
+      acts.style.display = 'none';
+      $('nnFormSub').textContent = 'Pilih peserta dari daftar di samping';
+      return;
+    }
+    empty.style.display = 'none';
+    form.style.display = 'block';
+    acts.style.display = 'flex';
+    $('nnFormSub').textContent = `Antrean #${pad2(k.nomor_antrean)} • Daftar ${k.waktu_daftar || '-'}`;
+    $('nnPatientCard').innerHTML = `
+      <div>
+        <div class="row-title">${esc(k.nama)} (${esc(k.jenis_kelamin || '-')})</div>
+        <div class="row-sub">${esc(k.kategori || '-')} • Usia: ${esc(formatAge(k.tanggal_lahir) || '-')}${k.nama_ibu ? ' • Ibu: ' + esc(k.nama_ibu) : ''}</div>
+      </div>
+      <span class="status-badge ${esc(k.status)}">${esc(STATUS_LABEL[k.status] || k.status)}</span>
+    `;
+    // Populate only when switching patient or form is fresh (keep typing intact during auto-refresh!)
+    if (form.dataset.loadedId !== k.id) {
+      $('nnBB').value = hasNum(k.berat_badan_kg) ? k.berat_badan_kg : '';
+      $('nnTB').value = hasNum(k.tinggi_badan_cm) ? k.tinggi_badan_cm : '';
+      $('nnLK').value = hasNum(k.lingkar_kepala_cm) ? k.lingkar_kepala_cm : '';
+      $('nnLiLA').value = hasNum(k.lingkar_lengan_cm) ? k.lingkar_lengan_cm : '';
+      $('nnLP').value = hasNum(k.lingkar_perut_cm) ? k.lingkar_perut_cm : '';
+      $('nnCatatan').value = k.catatan_non_nakes || '';
+      form.dataset.loadedId = k.id;
+      updateImtPreview();
+    }
+    $('btnSaveNN').textContent = k.status === 'SELESAI' ? 'Perbarui Pengukuran' : 'Simpan & Lanjut ke Nakes';
+  }
+
+  function updateImtPreview() {
+    const bb = parseOptionalNum($('nnBB').value);
+    const tb = parseOptionalNum($('nnTB').value);
+    const imt = calcImt(bb, tb);
+    const box = $('nnImtBox');
+    box.textContent = imt.label;
+    box.className = `calc-box ${imt.cls}`;
   }
 
   function renderNakesQueue() {
-    const q = (el('nkSearch').value || '').trim().toLowerCase();
-    const list = state.queue.filter((k) => {
-      if (k.status !== state.nkFilter) return false;
-      if (!q) return true;
-      return (k.nama || '').toLowerCase().includes(q) || String(k.nomor_antrean).includes(q);
-    });
-    el('nkListTitle').textContent = state.nkFilter === 'MENUNGGU_NAKES' ? 'Antrean Menunggu Pemeriksaan' : 'Layanan Selesai Hari Ini';
-    el('nkCountChip').textContent = list.length;
+    const el = $('nkQueueList');
+    let list = state.queue.slice();
+    if (state.nkFilter === 'MENUNGGU_NAKES') list = list.filter((k) => k.status === 'MENUNGGU_NAKES');
+    else if (state.nkFilter === 'SELESAI') list = list.filter((k) => k.status === 'SELESAI');
 
-    const box = el('nkQueueList');
     if (!list.length) {
-      box.innerHTML = '<div class="empty-state">Tidak ada peserta dalam daftar ini.</div>';
+      el.innerHTML = `<div class="empty-state"><p>Tidak ada peserta pada filter ini.</p></div>`;
       return;
     }
-    box.innerHTML = list.map((k) => `
-      <div class="queue-item ${state.selectedNkVisitId === k.id ? 'selected' : ''}" data-select-nk="${esc(k.id)}">
-        <div class="q-num ${statusClass(k.status)}">${pad2(k.nomor_antrean)}</div>
-        <div class="q-body">
-          <div class="q-name">${esc(k.nama)}</div>
-          <div class="q-meta">
-            <span>${esc(k.kategori || '-')}</span>
-            ${k.berat_badan_kg ? `<span>• BB ${esc(k.berat_badan_kg)} kg</span>` : ''}
-            ${k.tinggi_badan_cm ? `<span>• TB ${esc(k.tinggi_badan_cm)} cm</span>` : ''}
-            ${k.rujukan ? `<span style="color:var(--danger);font-weight:700">• Rujuk: ${esc(k.rujukan)}</span>` : ''}
+    el.innerHTML = list.map((k) => `
+      <div class="list-row clickable ${state.selectedNKId === k.id ? 'selected' : ''} ${isFresh(k.id) ? 'fresh-highlight' : ''}" data-select-nk="${esc(k.id)}">
+        <div class="row-main">
+          <div class="q-num">#${pad2(k.nomor_antrean)}</div>
+          <div class="row-info">
+            <div class="row-title">${esc(k.nama)}</div>
+            <div class="row-sub">BB: ${esc(fmtNum(k.berat_badan_kg, 'kg'))} • TB: ${esc(fmtNum(k.tinggi_badan_cm, 'cm'))} • Tensi: ${hasNum(k.sistolik_mmhg) || hasNum(k.diastolik_mmhg) ? esc(fmtNum(k.sistolik_mmhg)) + '/' + esc(fmtNum(k.diastolik_mmhg)) : '—'}</div>
           </div>
         </div>
-        <span class="badge badge-neutral">${k.status === 'SELESAI' ? 'Edit' : 'Periksa'}</span>
-      </div>`).join('');
+        <span class="status-badge ${esc(k.status)}">${esc(STATUS_LABEL[k.status] || k.status)}</span>
+      </div>
+    `).join('');
+  }
+
+  function renderNakesForm() {
+    const k = state.queue.find((x) => x.id === state.selectedNKId);
+    const empty = $('nkEmptyState');
+    const form = $('formNakes');
+    const acts = $('nkHeaderActions');
+    if (!k) {
+      empty.style.display = 'block';
+      form.style.display = 'none';
+      acts.style.display = 'none';
+      $('nkFormSub').textContent = 'Pilih peserta dari antrean pemeriksaan';
+      return;
+    }
+    empty.style.display = 'none';
+    form.style.display = 'block';
+    acts.style.display = 'flex';
+    $('nkFormSub').textContent = `Antrean #${pad2(k.nomor_antrean)} • Diukur ${k.waktu_non_nakes || '-'}`;
+    $('nkPatientCard').innerHTML = `
+      <div>
+        <div class="row-title">${esc(k.nama)} (${esc(k.jenis_kelamin || '-')})</div>
+        <div class="row-sub">${esc(k.kategori || '-')} • Usia: ${esc(formatAge(k.tanggal_lahir) || '-')}${k.nama_ibu ? ' • Ibu: ' + esc(k.nama_ibu) : ''}</div>
+      </div>
+      <span class="status-badge ${esc(k.status)}">${esc(STATUS_LABEL[k.status] || k.status)}</span>
+    `;
+    const imt = calcImt(k.berat_badan_kg, k.tinggi_badan_cm);
+    $('nkNonNakesSummary').innerHTML = `
+      <span class="chip ${hasNum(k.berat_badan_kg) && Number(k.berat_badan_kg) === 0 ? 'zero-tag' : ''}">BB: <strong>${esc(fmtNum(k.berat_badan_kg, 'kg'))}</strong></span>
+      <span class="chip ${hasNum(k.tinggi_badan_cm) && Number(k.tinggi_badan_cm) === 0 ? 'zero-tag' : ''}">TB: <strong>${esc(fmtNum(k.tinggi_badan_cm, 'cm'))}</strong></span>
+      <span class="chip">LK: <strong>${esc(fmtNum(k.lingkar_kepala_cm, 'cm'))}</strong></span>
+      <span class="chip">LiLA: <strong>${esc(fmtNum(k.lingkar_lengan_cm, 'cm'))}</strong></span>
+      <span class="chip">LP: <strong>${esc(fmtNum(k.lingkar_perut_cm, 'cm'))}</strong></span>
+      <span class="chip">IMT: <strong>${esc(imt.label)}</strong></span>
+      ${k.catatan_non_nakes ? `<span class="chip">Catatan NN: ${esc(k.catatan_non_nakes)}</span>` : ''}
+    `;
+
+    if (form.dataset.loadedId !== k.id) {
+      $('nkSis').value = hasNum(k.sistolik_mmhg) ? k.sistolik_mmhg : '';
+      $('nkDia').value = hasNum(k.diastolik_mmhg) ? k.diastolik_mmhg : '';
+      $('nkGula').value = hasNum(k.gula_darah) ? k.gula_darah : '';
+      $('nkKeluhan').value = k.keluhan || '';
+      $('nkTindakan').value = k.tindakan || '';
+      $('nkRujukan').value = k.rujukan || '';
+      $('nkCatatan').value = k.catatan_nakes || '';
+      form.dataset.loadedId = k.id;
+      updateVitalPreview();
+    }
+    $('btnSaveNK').textContent = k.status === 'SELESAI' ? 'Perbarui Pemeriksaan' : 'Simpan & Selesai Layanan';
+  }
+
+  function updateVitalPreview() {
+    const res = evalVital(
+      parseOptionalNum($('nkSis').value),
+      parseOptionalNum($('nkDia').value),
+      parseOptionalNum($('nkGula').value)
+    );
+    const box = $('nkVitalBadge');
+    box.textContent = res.label;
+    box.className = `calc-box ${res.cls}`;
   }
 
   function renderMonitor() {
-    const pos = state.posyandu.find((p) => p.id === state.selectedPosyanduId);
-    el('monTitle').textContent = pos ? `${pos.nama}${pos.rw ? ' • RW ' + pos.rw : ''}` : 'Posyandu';
-    el('monSub').textContent = `${formatDateLong(state.tanggal)} • Update terakhir: ${state.lastSync || '-'}`;
+    $('monPosyanduName').textContent = `Monitor Antrean — ${currentPosyanduName()}`;
+    $('monSubMeta').textContent = `${state.tanggal} • Live ${state.refreshMs > 0 ? Math.round(state.refreshMs / 1000) + ' detik' : 'Manual'} • Total ${state.queue.length} antrean`;
 
-    const non = state.queue.filter((k) => k.status === 'MENUNGGU_NON_NAKES');
-    const nakes = state.queue.filter((k) => k.status === 'MENUNGGU_NAKES');
-    const done = state.queue.filter((k) => k.status === 'SELESAI');
+    const nn = state.queue.filter((k) => k.status === 'MENUNGGU_NON_NAKES');
+    const nk = state.queue.filter((k) => k.status === 'MENUNGGU_NAKES');
+    const ok = state.queue.filter((k) => k.status === 'SELESAI').slice().sort((a, b) => b.nomor_antrean - a.nomor_antrean);
 
-    el('monTotal').textContent = state.summary.total;
-    el('monNon').textContent = non.length;
-    el('monNakes').textContent = nakes.length;
-    el('monDone').textContent = done.length;
-    el('monColNonCount').textContent = non.length;
-    el('monColNakesCount').textContent = nakes.length;
-    el('monColDoneCount').textContent = done.length;
+    $('monCountNN').textContent = nn.length;
+    $('monCountNK').textContent = nk.length;
+    $('monCountOK').textContent = ok.length;
 
-    const renderCol = (arr, cls, stageLabel) => {
-      if (!arr.length) return '<div class="empty-state">Kosong</div>';
-      return arr.map((k) => {
-        const displayName = state.monitorPrivacy ? maskName(k.nama) : k.nama;
-        return `
-          <div class="monitor-card ${cls}" data-speak-no="${k.nomor_antrean}" data-speak-name="${esc(k.nama)}" data-speak-stage="${esc(stageLabel)}" title="Klik untuk panggil suara">
-            <div class="big-no">${pad2(k.nomor_antrean)}</div>
-            <div style="min-width:0;flex:1">
-              <div style="font-size:17px;font-weight:750;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(displayName)}</div>
-              <div class="q-meta">${esc(k.kategori || '-')} • ${esc(k.waktu_daftar || '')}</div>
+    const renderList = (arr, emptyMsg) => {
+      if (!arr.length) return `<div class="empty-state" style="padding:20px"><p>${emptyMsg}</p></div>`;
+      return arr.map((k) => `
+        <div class="mon-item ${isFresh(k.id) ? 'fresh-highlight' : ''}">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <div class="mon-num">#${pad2(k.nomor_antrean)}</div>
+            <div style="min-width:0">
+              <div class="mon-name">${esc(maskDisplayName(k.nama))}</div>
+              <div class="mon-meta">${esc(k.kategori || '-')} • ${esc(k.status === 'MENUNGGU_NAKES' ? (k.waktu_non_nakes || k.waktu_daftar || '') : (k.status === 'SELESAI' ? (k.waktu_nakes || '') : (k.waktu_daftar || '')))}</div>
             </div>
-          </div>`;
-      }).join('');
+          </div>
+          <button class="btn ghost sm" type="button" data-action="speak" data-kid="${esc(k.id)}" title="Panggil dengan suara Bahasa Indonesia">🔊</button>
+        </div>
+      `).join('');
     };
 
-    el('monColNon').innerHTML = renderCol(non, 'non', 'meja pengukuran');
-    el('monColNakes').innerHTML = renderCol(nakes, 'nakes', 'meja kesehatan');
-    el('monColDone').innerHTML = renderCol(done.slice().reverse(), 'done', 'selesai dilayani');
+    $('monListNN').innerHTML = renderList(nn, 'Belum ada antrean menunggu Non-Nakes');
+    $('monListNK').innerHTML = renderList(nk, 'Belum ada antrean menunggu Nakes');
+    $('monListOK').innerHTML = renderList(ok, 'Belum ada peserta selesai');
   }
 
-  function renderAdminView() {
-    el('pinLockBox').style.display = state.adminUnlocked ? 'none' : 'block';
-    el('adminContent').style.display = state.adminUnlocked ? 'block' : 'none';
-    if (!state.adminUnlocked) return;
+  function renderPengawas() {
+    const q = state.queue;
+    const total = q.length;
+    const waitNN = q.filter((k) => k.status === 'MENUNGGU_NON_NAKES');
+    const waitNK = q.filter((k) => k.status === 'MENUNGGU_NAKES');
+    const done = q.filter((k) => k.status === 'SELESAI');
+    const batal = q.filter((k) => k.status === 'BATAL');
+    const rujukan = q.filter((k) => String(k.rujukan || '').trim() !== '');
 
-    const badge = el('adminStatusBadge');
-    badge.className = state.mode === 'unconfigured' ? 'badge badge-nakes' : 'badge badge-done';
-    badge.textContent = state.mode === 'unconfigured' ? 'API Belum Diisi' : 'Terhubung';
+    $('pgwSubtitle').textContent = `${currentPosyanduName()} • ${state.tanggal} — Pantauan real-time semua perangkat (tanpa PIN)`;
+    $('pgwTotal').textContent = total;
+    $('pgwWaitNN').textContent = waitNN.length;
+    $('pgwWaitNK').textContent = waitNK.length;
+    $('pgwDone').textContent = done.length;
+    $('pgwRujukan').textContent = rujukan.length;
+    $('pgwBatal').textContent = batal.length;
 
-    el('adminStatusBody').innerHTML = `
-      <div class="status-row"><span>Google Sheet</span><strong>${esc(state.spreadsheetTitle || '-')}</strong></div>
-      <div class="status-row"><span>Mode Koneksi</span><strong>${state.mode === 'gas-native' ? 'Apps Script Native' : state.mode === 'fetch-api' ? 'config.js (Web App)' : 'Belum dikonfigurasi'}</strong></div>
-      <div class="status-row"><span>Total Posyandu</span><strong>${state.posyandu.length}</strong></div>
-      <div class="status-row"><span>Total Peserta</span><strong>${state.peserta.length}</strong></div>
-      <div class="status-row"><span>Total Kunjungan (DB)</span><strong>${state.dbCounts.kunjungan ?? '-'}</strong></div>
-      <div class="status-row"><span>Sync Terakhir</span><strong>${esc(state.lastSync || '-')}</strong></div>
-    `;
+    const validTotal = total - batal.length;
+    const pct = validTotal > 0 ? Math.round((done.length / validTotal) * 100) : 0;
+    $('pgwProgress').textContent = `${pct}%`;
 
-    const listBox = el('posyanduManageList');
-    if (!state.posyandu.length) {
-      listBox.innerHTML = '<div class="empty-state">Belum ada lokasi Posyandu.</div>';
+    // Rata-rata waktu tunggu
+    const nnWaits = q.map((k) => waitMinutes(k.waktu_daftar, k.waktu_non_nakes)).filter((x) => x !== null);
+    const nkWaits = q.map((k) => waitMinutes(k.waktu_non_nakes, k.waktu_nakes)).filter((x) => x !== null);
+    $('pgwAvgNN').textContent = nnWaits.length ? fmtDuration(nnWaits.reduce((a, b) => a + b, 0) / nnWaits.length) : '—';
+    $('pgwAvgNK').textContent = nkWaits.length ? fmtDuration(nkWaits.reduce((a, b) => a + b, 0) / nkWaits.length) : '—';
+
+    // Peringatan Lapangan
+    const maxWait = Number(CFG.MAX_WAIT_ALERT_MINUTES || 15);
+    const alerts = [];
+    let zeroCount = 0;
+
+    if (state.tanggal === todayLocal()) {
+      waitNN.forEach((k) => {
+        const w = waitMinutes(k.waktu_daftar);
+        if (w !== null && w >= maxWait) {
+          alerts.push({ cls: 'warn', text: `#${pad2(k.nomor_antrean)} ${k.nama} menunggu Non-Nakes ${Math.round(w)} mnt`, tag: 'Tunggu Lama' });
+        }
+      });
+      waitNK.forEach((k) => {
+        const w = waitMinutes(k.waktu_non_nakes || k.waktu_daftar);
+        if (w !== null && w >= maxWait) {
+          alerts.push({ cls: 'danger', text: `#${pad2(k.nomor_antrean)} ${k.nama} menunggu Nakes ${Math.round(w)} mnt`, tag: 'Tunggu Lama' });
+        }
+      });
+    }
+    rujukan.forEach((k) => {
+      alerts.push({ cls: 'info', text: `#${pad2(k.nomor_antrean)} ${k.nama} — Rujukan: ${k.rujukan}`, tag: 'Rujukan' });
+    });
+    q.forEach((k) => {
+      const z = hasZeroMeasurement(k);
+      if (z.length) {
+        zeroCount++;
+        const lbl = z.map((f) => f.replace(/_(kg|cm|mmhg)$/g, '').replace(/_/g, ' ')).join(', ');
+        alerts.push({ cls: '', text: `#${pad2(k.nomor_antrean)} ${k.nama} — diisi 0: ${lbl}`, tag: 'Nilai 0' });
+      }
+    });
+
+    $('pgwZeroCount').textContent = zeroCount;
+    $('pgwAlertCount').textContent = alerts.length;
+    const badgeAlert = $('badgeAlert');
+    const urgentCount = alerts.filter((a) => a.cls === 'warn' || a.cls === 'danger').length;
+    badgeAlert.textContent = urgentCount;
+    badgeAlert.style.display = urgentCount > 0 ? 'inline-flex' : 'none';
+
+    $('pgwAlertsList').innerHTML = alerts.length
+      ? alerts.map((a) => `<div class="alert-row ${a.cls}"><span>${esc(a.text)}</span><span class="chip">${esc(a.tag)}</span></div>`).join('')
+      : `<div class="empty-state" style="padding:18px"><p>Semua operasional berjalan lancar tanpa peringatan.</p></div>`;
+
+    // Feed Aktivitas
+    $('pgwFeedCount').textContent = state.events.length;
+    $('pgwFeedList').innerHTML = state.events.length
+      ? state.events.map((ev) => `
+          <div class="feed-item">
+            <span class="feed-time">${esc(ev.ts || '--:--')}</span>
+            <div class="feed-text">
+              <div>${esc(ev.message || ev.type)}</div>
+              <div class="feed-role">${esc(ev.role || 'Petugas')} • ${esc(ev.status ? (STATUS_LABEL[ev.status] || ev.status) : '')}</div>
+            </div>
+          </div>
+        `).join('')
+      : `<div class="empty-state" style="padding:18px"><p>Belum ada aktivitas tercatat hari ini.</p></div>`;
+
+    // Tabel Semua Antrean
+    let rows = q.slice();
+    if (state.pgwFilter !== 'ALL') rows = rows.filter((k) => k.status === state.pgwFilter);
+    $('pgwTableBody').innerHTML = rows.length
+      ? rows.map((k) => {
+          const tensi = (hasNum(k.sistolik_mmhg) || hasNum(k.diastolik_mmhg))
+            ? `${fmtNum(k.sistolik_mmhg)}/${fmtNum(k.diastolik_mmhg)}`
+            : '—';
+          return `
+            <tr>
+              <td><strong>#${pad2(k.nomor_antrean)}</strong></td>
+              <td>${esc(k.nama)}<div class="helper-text">${esc(k.kategori || '-')}</div></td>
+              <td><span class="status-badge ${esc(k.status)}">${esc(STATUS_LABEL[k.status] || k.status)}</span></td>
+              <td>D: ${esc(k.waktu_daftar || '-')}<div class="helper-text">NN: ${esc(k.waktu_non_nakes || '-')} | Nk: ${esc(k.waktu_nakes || '-')}</div></td>
+              <td>${esc(fmtNum(k.berat_badan_kg, 'kg'))} / ${esc(fmtNum(k.tinggi_badan_cm, 'cm'))}</td>
+              <td>${esc(tensi)} | GDS: ${esc(fmtNum(k.gula_darah))}</td>
+              <td>${esc(k.rujukan || '—')}</td>
+              <td><button class="btn ghost sm" type="button" data-action="speak" data-kid="${esc(k.id)}">🔊</button></td>
+            </tr>
+          `;
+        }).join('')
+      : `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:18px">Tidak ada data pada filter ini.</td></tr>`;
+  }
+
+  // ==========================================================================
+  // FORM & BUTTON ACTIONS
+  // ==========================================================================
+  function switchTab(tabId) {
+    state.activeTab = tabId;
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabId));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabId}`));
+    if (tabId === 'rekap') loadReportIfEmpty();
+    if (tabId === 'monitor') updateVoiceStatusUI();
+    manageWakeLock();
+  }
+
+  function applyRole(role) {
+    state.role = role || 'umum';
+    localStorage.setItem(LS_KEYS.role, state.role);
+    const targetTab = ROLE_TO_TAB[state.role] || 'daftar';
+    switchTab(targetTab);
+  }
+
+  async function handleSaveNewPeserta(e) {
+    e.preventDefault();
+    const nama = $('pNama').value.trim();
+    const dob = $('pDOB').value;
+    if (!nama || !dob) {
+      toast('Nama lengkap dan tanggal lahir wajib diisi.', 'warn');
       return;
     }
-    listBox.innerHTML = state.posyandu.map((p) => `
-      <div class="peserta-row">
-        <div style="min-width:0">
-          <div style="font-weight:700">${esc(p.nama)} <span class="badge ${p.status_aktif === 'NONAKTIF' ? 'badge-batal' : 'badge-done'}" style="margin-left:4px">${esc(p.status_aktif || 'AKTIF')}</span></div>
-          <div class="q-meta">${esc(p.id)} • RW ${esc(p.rw || '-')} • ${esc(p.alamat || '-')}</div>
-        </div>
-        <button type="button" class="btn btn-sm btn-secondary" data-edit-pos="${esc(p.id)}">Edit</button>
-      </div>`).join('');
+    const btn = $('btnSavePeserta');
+    btn.disabled = true;
+    try {
+      const res = await apiPost({
+        action: 'createPeserta',
+        nama,
+        jenis_kelamin: $('pJK').value,
+        tanggal_lahir: dob,
+        kategori: $('pKategori').value,
+        nik: $('pNIK').value.trim(),
+        no_hp: $('pHP').value.trim(),
+        nama_ibu: $('pIbu').value.trim(),
+        alamat: $('pAlamat').value.trim(),
+        create_visit: $('pAutoQueue').checked,
+        posyandu_id: state.posyanduId,
+        tanggal: state.tanggal,
+        role: 'Pendaftar'
+      });
+      state.pesertaList.unshift(res.peserta);
+      $('formNewPeserta').reset();
+      $('pAgePreview').value = '';
+      $('pAutoQueue').checked = true;
+      if (res.kunjungan) {
+        markFresh(res.kunjungan.id);
+        toast(`Peserta disimpan & masuk antrean #${pad2(res.kunjungan.nomor_antrean)}!`, 'ok');
+      } else {
+        toast(`Peserta ${res.peserta.nama} (${res.peserta.nomor_peserta}) berhasil disimpan.`, 'ok');
+      }
+      broadcastLocalUpdate();
+      await checkSyncNow(true);
+    } catch (err) {
+      toast('Gagal menyimpan peserta: ' + err.message, 'err', 4500);
+    } finally {
+      btn.disabled = false;
+    }
   }
 
-  /* ===========================
-   * REPORT
-   * =========================== */
-
-  async function loadReport(showToast = true) {
-    if (state.mode === 'unconfigured') return;
-    const startDate = el('repStart').value || state.tanggal;
-    const endDate = el('repEnd').value || startDate;
-    const posyandu_id = el('repPosyandu').value || '';
+  async function handleAddToQueue(pesertaId) {
+    if (!state.posyanduId) { toast('Pilih Posyandu terlebih dahulu.', 'warn'); return; }
     try {
-      const res = await apiCall('report', { startDate, endDate, posyandu_id });
-      state.reportItems = res.items || [];
-      state.reportMeta = { startDate, endDate, posyandu_id, summary: res.summary, byKategori: res.byKategori, byPosyandu: res.byPosyandu };
-      renderReport();
-      if (showToast) toast('Laporan berhasil dimuat.', 'ok');
+      const res = await apiPost({
+        action: 'createKunjungan',
+        posyandu_id: state.posyanduId,
+        peserta_id: pesertaId,
+        tanggal: state.tanggal,
+        role: 'Pendaftar'
+      });
+      markFresh(res.kunjungan.id);
+      toast(`Antrean #${pad2(res.kunjungan.nomor_antrean)} (${res.kunjungan.nama}) ditambahkan!`, 'ok');
+      broadcastLocalUpdate();
+      await refreshQueueOnly();
     } catch (err) {
-      toast('Gagal memuat laporan: ' + err.message, 'error');
+      toast(err.message, 'warn', 4500);
+    }
+  }
+
+  async function handleSaveNonNakes(e) {
+    e.preventDefault();
+    if (!state.selectedNNId) return;
+    const bb = parseOptionalNum($('nnBB').value);
+    const tb = parseOptionalNum($('nnTB').value);
+    const lk = parseOptionalNum($('nnLK').value);
+    const lila = parseOptionalNum($('nnLiLA').value);
+    const lp = parseOptionalNum($('nnLP').value);
+
+    // Angka 0 VALID! Hanya tolak bila kosong atau negatif.
+    if (bb === '') { toast('Berat Badan wajib diisi (boleh angka 0 jika tidak diukur).', 'warn'); $('nnBB').focus(); return; }
+    if (tb === '') { toast('Tinggi Badan wajib diisi (boleh angka 0 jika tidak diukur).', 'warn'); $('nnTB').focus(); return; }
+    if (bb < 0 || tb < 0 || (lk !== '' && lk < 0) || (lila !== '' && lila < 0) || (lp !== '' && lp < 0)) {
+      toast('Nilai pengukuran tidak boleh negatif.', 'warn'); return;
+    }
+
+    const btn = $('btnSaveNN');
+    btn.disabled = true;
+    try {
+      const res = await apiPost({
+        action: 'saveNonNakes',
+        kunjungan_id: state.selectedNNId,
+        berat_badan_kg: bb,
+        tinggi_badan_cm: tb,
+        lingkar_kepala_cm: lk,
+        lingkar_lengan_cm: lila,
+        lingkar_perut_cm: lp,
+        catatan_non_nakes: $('nnCatatan').value.trim(),
+        role: 'Non-Nakes'
+      });
+      toast(`Pengukuran #${pad2(res.kunjungan.nomor_antrean)} tersimpan → diteruskan ke Nakes!`, 'ok');
+      $('formNonNakes').dataset.loadedId = '';
+      state.selectedNNId = '';
+      broadcastLocalUpdate();
+      await refreshQueueOnly();
+    } catch (err) {
+      toast('Gagal menyimpan pengukuran: ' + err.message, 'err', 4500);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function handleSaveNakes(e) {
+    e.preventDefault();
+    if (!state.selectedNKId) return;
+    const sis = parseOptionalNum($('nkSis').value);
+    const dia = parseOptionalNum($('nkDia').value);
+    const gula = parseOptionalNum($('nkGula').value);
+
+    // Angka 0 VALID!
+    if ((sis !== '' && sis < 0) || (dia !== '' && dia < 0) || (gula !== '' && gula < 0)) {
+      toast('Nilai tanda vital tidak boleh negatif.', 'warn'); return;
+    }
+
+    const btn = $('btnSaveNK');
+    btn.disabled = true;
+    try {
+      const res = await apiPost({
+        action: 'saveNakes',
+        kunjungan_id: state.selectedNKId,
+        sistolik_mmhg: sis,
+        diastolik_mmhg: dia,
+        gula_darah: gula,
+        keluhan: $('nkKeluhan').value.trim(),
+        tindakan: $('nkTindakan').value.trim(),
+        rujukan: $('nkRujukan').value.trim(),
+        catatan_nakes: $('nkCatatan').value.trim(),
+        role: 'Nakes'
+      });
+      toast(`Pemeriksaan #${pad2(res.kunjungan.nomor_antrean)} selesai disimpan!`, 'ok');
+      $('formNakes').dataset.loadedId = '';
+      state.selectedNKId = '';
+      broadcastLocalUpdate();
+      await refreshQueueOnly();
+    } catch (err) {
+      toast('Gagal menyimpan pemeriksaan: ' + err.message, 'err', 4500);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function handleStatusChange(kId, status, label) {
+    try {
+      await apiPost({ action: 'updateStatus', kunjungan_id: kId, status, role: label });
+      if (state.selectedNNId === kId) { state.selectedNNId = ''; $('formNonNakes').dataset.loadedId = ''; }
+      if (state.selectedNKId === kId) { state.selectedNKId = ''; $('formNakes').dataset.loadedId = ''; }
+      toast('Status antrean berhasil diperbarui.', 'ok');
+      broadcastLocalUpdate();
+      await refreshQueueOnly();
+    } catch (err) {
+      toast('Gagal mengubah status: ' + err.message, 'err');
+    }
+  }
+
+  async function showHistoryModal(pesertaId) {
+    const p = state.pesertaList.find((x) => x.id === pesertaId) || state.queue.find((x) => x.peserta_id === pesertaId);
+    $('histTitle').textContent = `Riwayat — ${p ? p.nama : 'Peserta'}`;
+    $('histSub').textContent = p ? `${p.kategori || '-'} • ${formatAge(p.tanggal_lahir) || p.tanggal_lahir || '-'}` : '';
+    $('histBody').innerHTML = `<div class="empty-state"><p>Memuat riwayat...</p></div>`;
+    openModal('historyModal');
+    try {
+      const data = await apiGet({ action: 'getHistory', peserta_id: pesertaId });
+      const rows = data.history || [];
+      if (!rows.length) {
+        $('histBody').innerHTML = `<div class="empty-state"><p>Belum ada riwayat kunjungan.</p></div>`;
+        return;
+      }
+      $('histBody').innerHTML = rows.map((h) => {
+        const imt = calcImt(h.berat_badan_kg, h.tinggi_badan_cm);
+        return `
+          <div class="list-row" style="flex-direction:column;align-items:stretch;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <strong>${esc(h.tanggal_kunjungan)} • ${esc(h.posyandu_nama)} (#${pad2(h.nomor_antrean)})</strong>
+              <span class="status-badge ${esc(h.status)}">${esc(STATUS_LABEL[h.status] || h.status)}</span>
+            </div>
+            <div class="summary-strip" style="margin-top:6px;margin-bottom:0">
+              <span class="chip">BB: <strong>${esc(fmtNum(h.berat_badan_kg, 'kg'))}</strong></span>
+              <span class="chip">TB: <strong>${esc(fmtNum(h.tinggi_badan_cm, 'cm'))}</strong></span>
+              <span class="chip">LK: <strong>${esc(fmtNum(h.lingkar_kepala_cm))}</strong></span>
+              <span class="chip">LiLA: <strong>${esc(fmtNum(h.lingkar_lengan_cm))}</strong></span>
+              <span class="chip">LP: <strong>${esc(fmtNum(h.lingkar_perut_cm))}</strong></span>
+              <span class="chip">IMT: <strong>${esc(imt.label)}</strong></span>
+              <span class="chip">Tensi: <strong>${hasNum(h.sistolik_mmhg) || hasNum(h.diastolik_mmhg) ? esc(fmtNum(h.sistolik_mmhg)) + '/' + esc(fmtNum(h.diastolik_mmhg)) : '—'}</strong></span>
+              <span class="chip">GDS: <strong>${esc(fmtNum(h.gula_darah))}</strong></span>
+            </div>
+            ${h.keluhan || h.tindakan || h.rujukan ? `<div class="helper-text" style="margin-top:6px">Keluhan: ${esc(h.keluhan || '-')} • Tindakan: ${esc(h.tindakan || '-')}${h.rujukan ? ' • Rujukan: ' + esc(h.rujukan) : ''}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+    } catch (err) {
+      $('histBody').innerHTML = `<div class="empty-state"><p>Gagal memuat riwayat: ${esc(err.message)}</p></div>`;
+    }
+  }
+
+  // ==========================================================================
+  // REKAP & CSV
+  // ==========================================================================
+  function loadReportIfEmpty() {
+    if (!$('repStart').value) $('repStart').value = state.tanggal;
+    if (!$('repEnd').value) $('repEnd').value = state.tanggal;
+    if (!state.reportRows.length && isConfigured()) loadReport();
+  }
+
+  async function loadReport() {
+    const start = $('repStart').value || state.tanggal;
+    const end = $('repEnd').value || start;
+    const posId = $('repPosyandu').value || '';
+    try {
+      const data = await apiGet({ action: 'getReport', start, end, posyandu_id: posId });
+      state.reportRows = data.rows || [];
+      renderReport();
+      toast(`Rekap dimuat (${state.reportRows.length} kunjungan).`, 'ok', 2200);
+    } catch (err) {
+      toast('Gagal memuat rekap: ' + err.message, 'err');
     }
   }
 
   function renderReport() {
-    const m = state.reportMeta;
-    if (!m) {
-      el('repTableBody').innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:20px">Klik "Tampilkan Laporan" untuk memuat data.</td></tr>';
-      return;
-    }
-    const s = m.summary || emptySummary();
-    el('repTotal').textContent = s.total;
-    el('repDone').textContent = s.selesai;
-    el('repNon').textContent = s.menunggu_non_nakes;
-    el('repNakes').textContent = s.menunggu_nakes;
-    el('repRujukan').textContent = s.rujukan;
+    const rows = state.reportRows;
+    $('repTotal').textContent = rows.length;
+    $('repDone').textContent = rows.filter((r) => r.status === 'SELESAI').length;
+    $('repRujukan').textContent = rows.filter((r) => String(r.rujukan || '').trim() !== '').length;
+    $('repCancel').textContent = rows.filter((r) => r.status === 'BATAL').length;
 
-    const posObj = state.posyandu.find((p) => p.id === m.posyandu_id);
-    el('printMeta').textContent = `Periode: ${m.startDate} s/d ${m.endDate} | Lokasi: ${posObj ? posObj.nama : 'Semua Posyandu'} | Total: ${s.total} kunjungan | Dicetak: ${getLocalToday()} ${getLocalTime()}`;
-
-    renderBars('repByKategori', m.byKategori || {}, s.total);
-    renderBars('repByPosyandu', m.byPosyandu || {}, s.total);
-    renderReportTable();
+    $('repTableBody').innerHTML = rows.length
+      ? rows.map((r) => `
+          <tr>
+            <td>${esc(r.tanggal_kunjungan)}</td>
+            <td>#${pad2(r.nomor_antrean)}</td>
+            <td>${esc(r.posyandu_nama)}</td>
+            <td>${esc(r.nama)}</td>
+            <td>${esc(r.kategori)}</td>
+            <td><span class="status-badge ${esc(r.status)}">${esc(STATUS_LABEL[r.status] || r.status)}</span></td>
+            <td>${esc(fmtNum(r.berat_badan_kg))}</td>
+            <td>${esc(fmtNum(r.tinggi_badan_cm))}</td>
+            <td>${esc(fmtNum(r.lingkar_kepala_cm))} / ${esc(fmtNum(r.lingkar_lengan_cm))} / ${esc(fmtNum(r.lingkar_perut_cm))}</td>
+            <td>${hasNum(r.sistolik_mmhg) || hasNum(r.diastolik_mmhg) ? esc(fmtNum(r.sistolik_mmhg)) + '/' + esc(fmtNum(r.diastolik_mmhg)) : '—'}</td>
+            <td>${esc(fmtNum(r.gula_darah))}</td>
+            <td>${esc(r.rujukan || '—')}</td>
+          </tr>
+        `).join('')
+      : `<tr><td colspan="12" style="text-align:center;color:var(--text-muted);padding:18px">Belum ada data pada rentang tanggal ini.</td></tr>`;
   }
 
-  function renderBars(containerId, map, total) {
-    const box = el(containerId);
-    const entries = Object.entries(map).sort((a, b) => b[1] - a[1]);
-    if (!entries.length) {
-      box.innerHTML = '<div class="empty-state" style="padding:14px">Belum ada data.</div>';
-      return;
-    }
-    box.innerHTML = entries.map(([label, count]) => {
-      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-      return `
-        <div class="bar-row">
-          <div class="bar-label"><span>${esc(label)}</span><strong>${count} (${pct}%)</strong></div>
-          <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-        </div>`;
-    }).join('');
-  }
-
-  function renderReportTable() {
-    const q = (el('repTableSearch').value || '').trim().toLowerCase();
-    const rows = state.reportItems.filter((k) => {
-      if (!q) return true;
-      return (k.nama || '').toLowerCase().includes(q) ||
-        (k.status || '').toLowerCase().includes(q) ||
-        (k.kategori || '').toLowerCase().includes(q) ||
-        (k.rujukan || '').toLowerCase().includes(q);
-    });
-    const tb = el('repTableBody');
-    if (!rows.length) {
-      tb.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:20px">Tidak ada data kunjungan pada filter ini.</td></tr>';
-      return;
-    }
-    tb.innerHTML = rows.map((k) => `
-      <tr>
-        <td>${esc(k.tanggal_kunjungan)}</td>
-        <td><strong>${pad2(k.nomor_antrean)}</strong></td>
-        <td>${esc(k.posyandu_nama || k.posyandu_id)}</td>
-        <td><strong>${esc(k.nama)}</strong><div class="hint">${esc(k.nomor_peserta || '')}</div></td>
-        <td>${esc(k.kategori || '-')}</td>
-        <td>${statusBadge(k.status)}</td>
-        <td>${k.berat_badan_kg || '-'}/${k.tinggi_badan_cm || '-'}</td>
-        <td>${k.lingkar_kepala_cm || '-'}/${k.lingkar_lengan_cm || '-'}/${k.lingkar_perut_cm || '-'}</td>
-        <td>${k.sistolik_mmhg ? esc(k.sistolik_mmhg + '/' + (k.diastolik_mmhg || '-')) : '-'} / ${k.gula_darah || '-'}</td>
-        <td>${k.rujukan ? `<span class="badge badge-batal">${esc(k.rujukan)}</span>` : '-'}</td>
-        <td class="wrap-cell">${esc([k.keluhan, k.tindakan].filter(Boolean).join(' • ') || '-')}</td>
-      </tr>`).join('');
-  }
-
-  function exportCsv() {
-    if (!state.reportItems.length) return toast('Belum ada data laporan untuk diekspor.', 'warn');
+  function exportReportCsv() {
+    if (!state.reportRows.length) { toast('Tidak ada data untuk diekspor.', 'warn'); return; }
     const headers = [
-      'id', 'tanggal_kunjungan', 'posyandu_id', 'posyandu_nama', 'nomor_antrean', 'status',
-      'nomor_peserta', 'nama', 'jenis_kelamin', 'tanggal_lahir', 'kategori', 'nik', 'no_hp', 'nama_ibu', 'alamat',
-      'waktu_daftar', 'berat_badan_kg', 'tinggi_badan_cm', 'lingkar_kepala_cm', 'lingkar_lengan_cm', 'lingkar_perut_cm',
+      'tanggal_kunjungan', 'nomor_antrean', 'posyandu', 'nomor_peserta', 'nama', 'jenis_kelamin',
+      'tanggal_lahir', 'kategori', 'nik', 'no_hp', 'nama_ibu', 'status', 'waktu_daftar',
+      'berat_badan_kg', 'tinggi_badan_cm', 'lingkar_kepala_cm', 'lingkar_lengan_cm', 'lingkar_perut_cm',
       'catatan_non_nakes', 'waktu_non_nakes', 'sistolik_mmhg', 'diastolik_mmhg', 'gula_darah',
-      'keluhan', 'tindakan', 'rujukan', 'catatan_nakes', 'waktu_nakes', 'updated_at'
+      'keluhan', 'tindakan', 'rujukan', 'catatan_nakes', 'waktu_nakes'
     ];
+    const csvCell = (v) => {
+      const s = (v === null || v === undefined) ? '' : String(v);
+      return `"${s.replace(/"/g, '""')}"`;
+    };
     const lines = [headers.join(',')];
-    state.reportItems.forEach((row) => {
-      lines.push(headers.map((h) => csvCell(row[h] !== undefined && row[h] !== null ? row[h] : '')).join(','));
+    state.reportRows.forEach((r) => {
+      lines.push(headers.map((h) => csvCell(h === 'posyandu' ? r.posyandu_nama : r[h])).join(','));
     });
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `Rekap_Posyandu_${el('repStart').value}_sd_${el('repEnd').value}.csv`;
-    document.body.appendChild(a);
+    a.download = `rekap-posyandu-${$('repStart').value || state.tanggal}-${$('repEnd').value || state.tanggal}.csv`;
     a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    URL.revokeObjectURL(a.href);
     toast('File CSV berhasil diunduh.', 'ok');
   }
 
-  /* ===========================
-   * FORM HELPERS
-   * =========================== */
-
-  function selectNnVisit(id) {
-    const k = state.queue.find((x) => x.id === id);
-    if (!k) return;
-    state.selectedNnVisitId = id;
-    renderNonNakesQueue();
-    el('nnEmpty').style.display = 'none';
-    el('formNonNakes').style.display = 'block';
-    el('nnSelectedInfo').innerHTML = `<strong>No. ${pad2(k.nomor_antrean)} — ${esc(k.nama)}</strong> (${esc(k.kategori || '-')}, ${esc(k.jenis_kelamin || '-')}, ${esc(formatAge(k.tanggal_lahir))})`;
-    el('nnBB').value = k.berat_badan_kg !== '' ? k.berat_badan_kg : '';
-    el('nnTB').value = k.tinggi_badan_cm !== '' ? k.tinggi_badan_cm : '';
-    el('nnLK').value = k.lingkar_kepala_cm !== '' ? k.lingkar_kepala_cm : '';
-    el('nnLiLA').value = k.lingkar_lengan_cm !== '' ? k.lingkar_lengan_cm : '';
-    el('nnLP').value = k.lingkar_perut_cm !== '' ? k.lingkar_perut_cm : '';
-    el('nnCatatan').value = k.catatan_non_nakes || '';
-    updateLiveBmi();
-    if (window.innerWidth < 820) el('formNonNakes').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  function updateLiveBmi() {
-    const bb = parseFloat(el('nnBB').value);
-    const tb = parseFloat(el('nnTB').value);
-    const box = el('nnBmiBox');
-    if (bb > 0 && tb > 0) {
-      const bmi = bb / Math.pow(tb / 100, 2);
-      box.innerHTML = `<span class="k">IMT</span><span class="v">${bmi.toFixed(1)} kg/m²</span>`;
-    } else {
-      box.innerHTML = '<span class="k">IMT</span><span class="v">—</span>';
-    }
-  }
-
-  function selectNkVisit(id) {
-    const k = state.queue.find((x) => x.id === id);
-    if (!k) return;
-    state.selectedNkVisitId = id;
-    renderNakesQueue();
-    el('nkEmpty').style.display = 'none';
-    el('formNakes').style.display = 'block';
-    el('btnNkHistory').style.display = 'inline-flex';
-    el('btnNkHistory').dataset.pid = k.peserta_id;
-    el('btnNkHistory').dataset.pname = k.nama;
-
-    el('nkSelectedInfo').innerHTML = `<strong>No. ${pad2(k.nomor_antrean)} — ${esc(k.nama)}</strong> (${esc(k.kategori || '-')}, ${esc(k.jenis_kelamin || '-')}, ${esc(formatAge(k.tanggal_lahir))})`;
-    const bmiVal = (Number(k.berat_badan_kg) > 0 && Number(k.tinggi_badan_cm) > 0)
-      ? (Number(k.berat_badan_kg) / Math.pow(Number(k.tinggi_badan_cm) / 100, 2)).toFixed(1)
-      : '—';
-    el('nkNonNakesSummary').innerHTML = `
-      <div class="metric-box"><div class="k">BB (kg)</div><div class="v">${esc(k.berat_badan_kg || '—')}</div></div>
-      <div class="metric-box"><div class="k">TB (cm)</div><div class="v">${esc(k.tinggi_badan_cm || '—')}</div></div>
-      <div class="metric-box"><div class="k">IMT</div><div class="v">${esc(bmiVal)}</div></div>
-      <div class="metric-box"><div class="k">LK (cm)</div><div class="v">${esc(k.lingkar_kepala_cm || '—')}</div></div>
-      <div class="metric-box"><div class="k">LiLA (cm)</div><div class="v">${esc(k.lingkar_lengan_cm || '—')}</div></div>
-      <div class="metric-box"><div class="k">LP (cm)</div><div class="v">${esc(k.lingkar_perut_cm || '—')}</div></div>
-    `;
-    const noteBox = el('nkNonNakesNote');
-    if (k.catatan_non_nakes) {
-      noteBox.textContent = 'Catatan Non-Nakes: ' + k.catatan_non_nakes;
-      noteBox.style.display = 'block';
-    } else {
-      noteBox.style.display = 'none';
-    }
-
-    el('nkSis').value = k.sistolik_mmhg !== '' ? k.sistolik_mmhg : '';
-    el('nkDia').value = k.diastolik_mmhg !== '' ? k.diastolik_mmhg : '';
-    el('nkGula').value = k.gula_darah !== '' ? k.gula_darah : '';
-    el('nkKeluhan').value = k.keluhan || '';
-    el('nkTindakan').value = k.tindakan || '';
-    el('nkCatatan').value = k.catatan_nakes || '';
-
-    const ruj = String(k.rujukan || '').trim();
-    if (!ruj) { el('nkRujukanPreset').value = ''; el('nkRujukanDetail').value = ''; }
-    else if (ruj.startsWith('Puskesmas')) { el('nkRujukanPreset').value = 'Puskesmas'; el('nkRujukanDetail').value = ruj.replace(/^Puskesmas\s*[-:]?\s*/i, ''); }
-    else if (ruj.startsWith('Rumah Sakit')) { el('nkRujukanPreset').value = 'Rumah Sakit'; el('nkRujukanDetail').value = ruj.replace(/^Rumah Sakit\s*[-:]?\s*/i, ''); }
-    else { el('nkRujukanPreset').value = 'Lainnya'; el('nkRujukanDetail').value = ruj; }
-
-    updateVitalAlert();
-    if (window.innerWidth < 820) el('formNakes').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-
-  function updateVitalAlert() {
-    const sis = Number(el('nkSis').value || 0);
-    const dia = Number(el('nkDia').value || 0);
-    const gds = Number(el('nkGula').value || 0);
-    const msgs = [];
-    if (sis && dia && sis <= dia) msgs.push('Periksa angka tensi: Sistolik harus lebih besar dari Diastolik.');
-    if (sis >= 140 || dia >= 90) msgs.push('Tekanan darah tinggi (≥140/90 mmHg) — evaluasi tindak lanjut/rujukan.');
-    if (sis > 0 && sis < 90) msgs.push('Tekanan darah rendah (<90 mmHg) — perhatikan gejala penyerta.');
-    if (gds >= 200) msgs.push('Gula darah tinggi (≥200 mg/dL) — pertimbangkan edukasi/rujukan.');
-    if (gds > 0 && gds < 70) msgs.push('Gula darah rendah (<70 mg/dL) — waspadai hipoglikemia.');
-    const box = el('nkVitalAlert');
-    if (msgs.length) {
-      box.className = 'alert-inline ' + ((sis >= 160 || gds >= 250 || (gds > 0 && gds < 70)) ? 'danger' : 'warn');
-      box.textContent = msgs.join(' ');
-      box.style.display = 'block';
-    } else {
-      box.style.display = 'none';
-    }
-  }
-
-  function collectNewPesertaPayload() {
-    const nik = (el('pNik').value || '').replace(/\D+/g, '');
-    if (nik && nik.length !== 16) throw new Error('NIK jika diisi harus tepat 16 digit angka.');
-    return {
-      nama: (el('pNama').value || '').trim(),
-      jenis_kelamin: el('pJK').value,
-      tanggal_lahir: el('pDob').value,
-      kategori: el('pKategori').value,
-      nik,
-      no_hp: (el('pHp').value || '').trim(),
-      nama_ibu: (el('pIbu').value || '').trim(),
-      alamat: (el('pAlamat').value || '').trim(),
-    };
-  }
-
-  function showTicketModal(visit) {
-    el('ticketPosyandu').textContent = `${visit.posyandu_nama || state.selectedPosyanduId} • ${visit.tanggal_kunjungan}`;
-    el('ticketNo').textContent = pad2(visit.nomor_antrean);
-    el('ticketName').textContent = visit.nama || '';
-    el('ticketMeta').textContent = `${visit.nomor_peserta || ''} • ${visit.kategori || ''} • Menuju Meja Non-Nakes`;
-    el('modalTicket').classList.add('open');
-  }
-
-  async function openHistoryModal(pesertaId, nama) {
-    el('histModalTitle').textContent = `Riwayat Kunjungan — ${nama}`;
-    el('histModalBody').innerHTML = '<div class="empty-state">Memuat riwayat...</div>';
-    el('modalHistory').classList.add('open');
+  // ==========================================================================
+  // ADMIN
+  // ==========================================================================
+  async function handleAdminLogin() {
+    const pin = $('adminPinInput').value.trim();
+    if (!pin) { toast('Masukkan PIN admin.', 'warn'); return; }
     try {
-      const res = await apiCall('history', { peserta_id: pesertaId });
-      const items = res.items || [];
-      if (!items.length) {
-        el('histModalBody').innerHTML = '<div class="empty-state">Belum ada riwayat kunjungan.</div>';
-        return;
-      }
-      el('histModalBody').innerHTML = `
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Tanggal</th><th>Posyandu</th><th>BB/TB</th><th>TD / GDS</th><th>Keluhan / Tindakan</th><th>Rujukan</th></tr></thead>
-            <tbody>
-              ${items.map((k) => `
-                <tr>
-                  <td>${esc(k.tanggal_kunjungan)}<div class="hint">#${pad2(k.nomor_antrean)}</div></td>
-                  <td>${esc(k.posyandu_nama || k.posyandu_id)}</td>
-                  <td>${k.berat_badan_kg || '-'}/${k.tinggi_badan_cm || '-'}</td>
-                  <td>${k.sistolik_mmhg ? esc(k.sistolik_mmhg + '/' + (k.diastolik_mmhg || '-')) : '-'} / ${k.gula_darah || '-'}</td>
-                  <td class="wrap-cell">${esc([k.keluhan, k.tindakan, k.catatan_nakes].filter(Boolean).join(' • ') || '-')}</td>
-                  <td>${k.rujukan ? `<span class="badge badge-batal">${esc(k.rujukan)}</span>` : '-'}</td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>`;
+      const res = await apiPost({ action: 'verifyPin', pin });
+      if (!res.ok) throw new Error(res.error || 'PIN salah');
+      state.adminPin = pin;
+      sessionStorage.setItem(LS_KEYS.adminPin, pin);
+      $('adminLockCard').style.display = 'none';
+      $('adminPanel').style.display = 'block';
+      $('adminApiOverride').value = localStorage.getItem(LS_KEYS.apiOverride) || '';
+      await loadAdminStatus();
+      renderAdminPosyandu();
     } catch (err) {
-      el('histModalBody').innerHTML = `<div class="alert-inline danger">${esc(err.message)}</div>`;
+      toast(err.message || 'PIN tidak sesuai.', 'err');
     }
   }
 
-  /* ===========================
-   * EVENTS
-   * =========================== */
+  async function loadAdminStatus() {
+    if (!state.adminPin) return;
+    try {
+      const data = await apiPost({ action: 'adminStatus', pin: state.adminPin });
+      $('adminStatusBox').innerHTML = `
+        <div class="stat-kv"><div class="k">Spreadsheet</div><div class="v">${esc(data.spreadsheet_name)}</div></div>
+        <div class="stat-kv"><div class="k">Zona Waktu</div><div class="v">${esc(data.timezone)}</div></div>
+        <div class="stat-kv"><div class="k">Posyandu</div><div class="v">${esc(data.counts.posyandu)} lokasi</div></div>
+        <div class="stat-kv"><div class="k">Peserta</div><div class="v">${esc(data.counts.peserta)} orang</div></div>
+        <div class="stat-kv"><div class="k">Total Kunjungan</div><div class="v">${esc(data.counts.kunjungan)} baris</div></div>
+        <div class="stat-kv"><div class="k">Sync Global Version</div><div class="v">${esc(data.sync_global_v)}</div></div>
+      `;
+    } catch (err) {
+      toast('Gagal cek status admin: ' + err.message, 'err');
+    }
+  }
 
+  function renderAdminPosyandu() {
+    const el = $('adminPosyanduList');
+    if (!el) return;
+    el.innerHTML = state.posyanduList.map((p) => `
+      <div class="list-row">
+        <div class="row-info">
+          <div class="row-title">${esc(p.nama)} <span class="status-badge ${p.status_aktif === 'AKTIF' ? 'MENUNGGU_NON_NAKES' : 'BATAL'}">${esc(p.status_aktif)}</span></div>
+          <div class="row-sub">${esc(p.id)} • RW ${esc(p.rw || '-')} • ${esc(p.alamat || '-')}</div>
+        </div>
+        <div class="row-actions">
+          <button class="btn ghost sm" type="button" data-action="edit-psy" data-id="${esc(p.id)}">Edit</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  async function handleSavePosyandu(e) {
+    e.preventDefault();
+    const nama = $('psyNama').value.trim();
+    if (!nama) { toast('Nama Posyandu wajib diisi.', 'warn'); return; }
+    try {
+      const res = await apiPost({
+        action: 'savePosyandu',
+        pin: state.adminPin,
+        id: $('psyEditId').value,
+        nama,
+        rw: $('psyRW').value.trim(),
+        alamat: $('psyAlamat').value.trim(),
+        status_aktif: $('psyStatus').value
+      });
+      state.posyanduList = res.posyandu || state.posyanduList;
+      renderPosyanduSelects();
+      renderAdminPosyandu();
+      closeModal('posyanduModal');
+      toast('Data Posyandu berhasil disimpan.', 'ok');
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  }
+
+  // ==========================================================================
+  // BIND EVENTS & INIT
+  // ==========================================================================
   function bindEvents() {
-    document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+    // Theme
+    const savedTheme = localStorage.getItem(LS_KEYS.theme) || 'dark';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    $('btnTheme').addEventListener('click', () => {
+      const cur = document.documentElement.getAttribute('data-theme');
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem(LS_KEYS.theme, next);
+    });
+
+    // Device role
+    const savedRole = localStorage.getItem(LS_KEYS.role) || 'umum';
+    state.role = savedRole;
+    $('deviceRole').value = savedRole;
+    $('deviceRole').addEventListener('change', (e) => {
+      applyRole(e.target.value);
+      toast(`Mode perangkat diset: ${e.target.options[e.target.selectedIndex].text}`, 'info', 2500);
+    });
+
+    // Global date & posyandu
+    $('globalDate').value = state.tanggal;
+    $('globalDate').addEventListener('change', (e) => {
+      state.tanggal = e.target.value || todayLocal();
+      state.syncBootstrapped = false;
+      state.selectedNNId = '';
+      state.selectedNKId = '';
+      $('formNonNakes').dataset.loadedId = '';
+      $('formNakes').dataset.loadedId = '';
+      bootstrapApp(true);
+    });
+
+    state.posyanduId = localStorage.getItem(LS_KEYS.posyanduId) || '';
+    $('globalPosyandu').addEventListener('change', (e) => {
+      state.posyanduId = e.target.value;
+      localStorage.setItem(LS_KEYS.posyanduId, state.posyanduId);
+      state.syncBootstrapped = false;
+      state.selectedNNId = '';
+      state.selectedNKId = '';
+      $('formNonNakes').dataset.loadedId = '';
+      $('formNakes').dataset.loadedId = '';
+      bootstrapApp(true);
+    });
+
+    $('btnSync').addEventListener('click', () => checkSyncNow(true));
+
+    // Nav tabs
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    el('globalPosyandu').addEventListener('change', (e) => {
-      state.selectedPosyanduId = e.target.value;
-      localStorage.setItem(KEYS.POSYANDU, state.selectedPosyanduId);
-      resetForms();
-      syncQueueOnly();
+    // Daftar mode toggle
+    $('modeSearchBtn').addEventListener('click', () => {
+      $('modeSearchBtn').classList.add('active');
+      $('modeNewBtn').classList.remove('active');
+      $('panelSearchPeserta').style.display = 'block';
+      $('formNewPeserta').style.display = 'none';
     });
-    el('globalDate').addEventListener('change', (e) => {
-      state.tanggal = e.target.value || getLocalToday();
-      resetForms();
-      syncQueueOnly();
-    });
-    el('btnSync').addEventListener('click', () => syncBootstrap(true));
-    el('btnTheme').addEventListener('click', () => {
-      applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
-    });
-    el('btnFlushPending').addEventListener('click', flushPending);
-
-    // Daftar mode
-    document.querySelectorAll('[data-daftar-mode]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.daftarMode = btn.dataset.daftarMode;
-        document.querySelectorAll('[data-daftar-mode]').forEach((b) => b.classList.toggle('active', b === btn));
-        el('panelPesertaLama').style.display = state.daftarMode === 'lama' ? 'block' : 'none';
-        el('panelPesertaBaru').style.display = state.daftarMode === 'baru' ? 'block' : 'none';
-      });
+    $('modeNewBtn').addEventListener('click', () => {
+      $('modeNewBtn').classList.add('active');
+      $('modeSearchBtn').classList.remove('active');
+      $('panelSearchPeserta').style.display = 'none';
+      $('formNewPeserta').style.display = 'block';
     });
 
-    el('searchPesertaInput').addEventListener('input', renderPesertaSearch);
+    $('searchPesertaInput').addEventListener('input', renderSearchPeserta);
+    $('pDOB').addEventListener('change', (e) => { $('pAgePreview').value = formatAge(e.target.value); });
+    $('formNewPeserta').addEventListener('submit', handleSaveNewPeserta);
 
-    el('pDob').addEventListener('change', () => {
-      const dob = el('pDob').value;
-      el('pAgePreview').textContent = dob ? `Usia: ${formatAge(dob)}` : 'Usia dihitung otomatis';
-      if (dob) el('pKategori').value = suggestKategori(dob);
-    });
-
-    el('formPesertaBaru').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (state.isSaving) return;
-      if (!state.selectedPosyanduId) return toast('Pilih Posyandu aktif terlebih dahulu.', 'warn');
-      let peserta;
-      try { peserta = collectNewPesertaPayload(); } catch (err) { return toast(err.message, 'warn'); }
-      state.isSaving = true;
-      const btn = el('btnSubmitBaruVisit');
-      btn.disabled = true; btn.textContent = 'Menyimpan...';
-      const payload = { peserta, posyandu_id: state.selectedPosyanduId, tanggal_kunjungan: state.tanggal };
-      try {
-        const res = await apiCall('registerNewAndVisit', payload);
-        if (res.peserta) state.peserta.push(res.peserta);
-        if (res.item) state.queue.push(res.item);
-        state.summary = computeSummary(state.queue);
-        saveCache();
-        renderAll();
-        el('formPesertaBaru').reset();
-        el('pAgePreview').textContent = 'Usia dihitung otomatis';
-        showTicketModal(res.item);
-      } catch (err) {
-        if (isNetworkError(err)) {
-          pushPending('registerNewAndVisit', payload, 'Daftar baru: ' + peserta.nama);
-          toast('Koneksi terputus. Data disimpan sementara untuk dikirim ulang.', 'warn');
-        } else {
-          toast('Gagal menyimpan: ' + err.message, 'error');
-        }
-      } finally {
-        state.isSaving = false;
-        btn.disabled = false; btn.textContent = 'Simpan & Ambil Antrean';
-      }
-    });
-
-    el('btnSubmitBaruOnly').addEventListener('click', async () => {
-      if (state.isSaving) return;
-      let peserta;
-      try { peserta = collectNewPesertaPayload(); } catch (err) { return toast(err.message, 'warn'); }
-      if (!peserta.nama) return toast('Nama peserta wajib diisi.', 'warn');
-      state.isSaving = true;
-      try {
-        const res = await apiCall('savePeserta', { item: peserta });
-        if (res.item) state.peserta.push(res.item);
-        saveCache();
-        renderAll();
-        el('formPesertaBaru').reset();
-        toast(`Biodata ${res.item.nama} (${res.item.nomor_peserta}) tersimpan.`, 'ok');
-      } catch (err) {
-        toast('Gagal menyimpan: ' + err.message, 'error');
-      } finally {
-        state.isSaving = false;
-      }
-    });
-
-    el('pesertaSearchList').addEventListener('click', async (e) => {
-      const histBtn = e.target.closest('[data-history-id]');
-      if (histBtn) {
-        openHistoryModal(histBtn.dataset.historyId, histBtn.dataset.historyName);
-        return;
-      }
-      const enqBtn = e.target.closest('[data-enqueue-id]');
-      if (!enqBtn || state.isSaving) return;
-      if (!state.selectedPosyanduId) return toast('Pilih Posyandu terlebih dahulu.', 'warn');
-      const payload = { posyandu_id: state.selectedPosyanduId, peserta_id: enqBtn.dataset.enqueueId, tanggal_kunjungan: state.tanggal };
-      state.isSaving = true;
-      enqBtn.disabled = true; enqBtn.textContent = '...';
-      try {
-        const res = await apiCall('registerVisit', payload);
-        state.queue.push(res.item);
-        state.summary = computeSummary(state.queue);
-        saveCache();
-        renderAll();
-        showTicketModal(res.item);
-      } catch (err) {
-        if (isNetworkError(err)) {
-          pushPending('registerVisit', payload, 'Masuk antrean');
-          toast('Koneksi terputus. Disimpan sementara untuk dikirim ulang.', 'warn');
-        } else {
-          toast(err.message, 'error');
-        }
-      } finally {
-        state.isSaving = false;
-        renderPesertaSearch();
-      }
-    });
-
-    el('daftarQueueList').addEventListener('click', (e) => {
-      const row = e.target.closest('[data-jump-visit]');
-      if (!row) return;
-      const vid = row.dataset.jumpVisit;
-      if (row.dataset.status === 'MENUNGGU_NON_NAKES') {
-        switchTab('nonnakes');
-        selectNnVisit(vid);
-      } else if (row.dataset.status === 'MENUNGGU_NAKES') {
-        switchTab('nakes');
-        selectNkVisit(vid);
-      }
-    });
-
-    // Non-Nakes
-    document.querySelectorAll('[data-nn-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.nnFilter = btn.dataset.nnFilter;
-        document.querySelectorAll('[data-nn-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+    // Non-Nakes filters & form
+    document.querySelectorAll('[data-nnfilter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('[data-nnfilter]').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.nnFilter = b.dataset.nnfilter;
         renderNonNakesQueue();
       });
     });
-    el('nnSearch').addEventListener('input', renderNonNakesQueue);
-    el('nnQueueList').addEventListener('click', (e) => {
-      const row = e.target.closest('[data-select-nn]');
-      if (row) selectNnVisit(row.dataset.selectNn);
+    ['nnBB', 'nnTB'].forEach((id) => $(id).addEventListener('input', updateImtPreview));
+    $('btnNnFillZero').addEventListener('click', () => {
+      ['nnBB', 'nnTB', 'nnLK', 'nnLiLA', 'nnLP'].forEach((id) => {
+        if ($(id).value.trim() === '') $(id).value = '0';
+      });
+      updateImtPreview();
+      toast('Kolom kosong diisi 0.', 'info', 2000);
     });
-    el('nnBB').addEventListener('input', updateLiveBmi);
-    el('nnTB').addEventListener('input', updateLiveBmi);
-    el('btnNnReset').addEventListener('click', () => {
-      state.selectedNnVisitId = '';
-      el('formNonNakes').style.display = 'none';
-      el('nnEmpty').style.display = 'block';
-      renderNonNakesQueue();
+    $('btnNnHistory').addEventListener('click', () => {
+      const k = state.queue.find((x) => x.id === state.selectedNNId);
+      if (k) showHistoryModal(k.peserta_id);
     });
-    el('formNonNakes').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.selectedNnVisitId || state.isSaving) return;
-      const payload = {
-        id: state.selectedNnVisitId,
-        berat_badan_kg: el('nnBB').value,
-        tinggi_badan_cm: el('nnTB').value,
-        lingkar_kepala_cm: el('nnLK').value,
-        lingkar_lengan_cm: el('nnLiLA').value,
-        lingkar_perut_cm: el('nnLP').value,
-        catatan_non_nakes: el('nnCatatan').value,
-      };
-      state.isSaving = true;
-      const btn = el('btnSaveNonNakes');
-      btn.disabled = true; btn.textContent = 'Menyimpan...';
-      try {
-        const res = await apiCall('saveNonNakes', payload);
-        replaceQueueItem(res.item);
-        toast(`No. ${pad2(res.item.nomor_antrean)} diteruskan ke Meja Nakes.`, 'ok');
-        state.selectedNnVisitId = '';
-        el('formNonNakes').style.display = 'none';
-        el('nnEmpty').style.display = 'block';
-      } catch (err) {
-        if (isNetworkError(err)) {
-          pushPending('saveNonNakes', payload, 'Non-Nakes ' + payload.id);
-          toast('Koneksi terputus. Hasil pengukuran disimpan sementara.', 'warn');
-        } else {
-          toast('Gagal menyimpan: ' + err.message, 'error');
-        }
-      } finally {
-        state.isSaving = false;
-        btn.disabled = false; btn.textContent = 'Simpan & Teruskan ke Nakes';
-      }
+    $('btnNnCancel').addEventListener('click', () => {
+      const k = state.queue.find((x) => x.id === state.selectedNNId);
+      if (!k) return;
+      askConfirm('Batalkan Antrean', `Yakin membatalkan antrean #${pad2(k.nomor_antrean)} atas nama ${k.nama}?`, () => {
+        handleStatusChange(k.id, 'BATAL', 'Non-Nakes');
+      });
     });
-    el('btnNnCancelVisit').addEventListener('click', async () => {
-      if (!state.selectedNnVisitId || !confirm('Batalkan antrean kunjungan ini?')) return;
-      try {
-        const res = await apiCall('updateStatus', { id: state.selectedNnVisitId, status: 'BATAL' });
-        replaceQueueItem(res.item);
-        state.selectedNnVisitId = '';
-        el('formNonNakes').style.display = 'none';
-        el('nnEmpty').style.display = 'block';
-        toast('Antrean dibatalkan.', 'warn');
-      } catch (err) { toast(err.message, 'error'); }
-    });
+    $('formNonNakes').addEventListener('submit', handleSaveNonNakes);
 
-    // Nakes
-    document.querySelectorAll('[data-nk-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.nkFilter = btn.dataset.nkFilter;
-        document.querySelectorAll('[data-nk-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+    // Nakes filters & form
+    document.querySelectorAll('[data-nkfilter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('[data-nkfilter]').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.nkFilter = b.dataset.nkfilter;
         renderNakesQueue();
       });
     });
-    el('nkSearch').addEventListener('input', renderNakesQueue);
-    el('nkQueueList').addEventListener('click', (e) => {
-      const row = e.target.closest('[data-select-nk]');
-      if (row) selectNkVisit(row.dataset.selectNk);
+    ['nkSis', 'nkDia', 'nkGula'].forEach((id) => $(id).addEventListener('input', updateVitalPreview));
+    $('btnNkFillZero').addEventListener('click', () => {
+      ['nkSis', 'nkDia', 'nkGula'].forEach((id) => {
+        if ($(id).value.trim() === '') $(id).value = '0';
+      });
+      updateVitalPreview();
+      toast('Tensi/GDS yang kosong diisi 0.', 'info', 2000);
     });
-    el('nkSis').addEventListener('input', updateVitalAlert);
-    el('nkDia').addEventListener('input', updateVitalAlert);
-    el('nkGula').addEventListener('input', updateVitalAlert);
-    el('btnNkHistory').addEventListener('click', (e) => {
-      const b = e.currentTarget;
-      if (b.dataset.pid) openHistoryModal(b.dataset.pid, b.dataset.pname || '');
+    $('btnNkHistory').addEventListener('click', () => {
+      const k = state.queue.find((x) => x.id === state.selectedNKId);
+      if (k) showHistoryModal(k.peserta_id);
     });
-    el('formNakes').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!state.selectedNkVisitId || state.isSaving) return;
-      const preset = el('nkRujukanPreset').value;
-      const det = (el('nkRujukanDetail').value || '').trim();
-      let rujukan = '';
-      if (preset === 'Lainnya') rujukan = det || 'Lainnya';
-      else if (preset) rujukan = det ? `${preset} - ${det}` : preset;
-      const payload = {
-        id: state.selectedNkVisitId,
-        sistolik_mmhg: el('nkSis').value,
-        diastolik_mmhg: el('nkDia').value,
-        gula_darah: el('nkGula').value,
-        keluhan: el('nkKeluhan').value,
-        tindakan: el('nkTindakan').value,
-        rujukan,
-        catatan_nakes: el('nkCatatan').value,
-      };
-      state.isSaving = true;
-      const btn = el('btnSaveNakes');
-      btn.disabled = true; btn.textContent = 'Menyimpan...';
-      try {
-        const res = await apiCall('saveNakes', payload);
-        replaceQueueItem(res.item);
-        toast(`Layanan No. ${pad2(res.item.nomor_antrean)} selesai disimpan.`, 'ok');
-        state.selectedNkVisitId = '';
-        el('formNakes').style.display = 'none';
-        el('nkEmpty').style.display = 'block';
-        el('btnNkHistory').style.display = 'none';
-      } catch (err) {
-        if (isNetworkError(err)) {
-          pushPending('saveNakes', payload, 'Nakes ' + payload.id);
-          toast('Koneksi terputus. Hasil Nakes disimpan sementara.', 'warn');
-        } else {
-          toast('Gagal menyimpan: ' + err.message, 'error');
-        }
-      } finally {
-        state.isSaving = false;
-        btn.disabled = false; btn.textContent = 'Simpan & Selesaikan Layanan';
-      }
-    });
-    el('btnNkBackToNon').addEventListener('click', async () => {
-      if (!state.selectedNkVisitId) return;
-      try {
-        const res = await apiCall('updateStatus', { id: state.selectedNkVisitId, status: 'MENUNGGU_NON_NAKES' });
-        replaceQueueItem(res.item);
-        state.selectedNkVisitId = '';
-        el('formNakes').style.display = 'none';
-        el('nkEmpty').style.display = 'block';
-        el('btnNkHistory').style.display = 'none';
-        toast('Peserta dikembalikan ke antrean Non-Nakes.', 'ok');
-      } catch (err) { toast(err.message, 'error'); }
-    });
-
-    // Monitor
-    el('monInterval').addEventListener('change', (e) => {
-      state.monitorIntervalSec = Number(e.target.value);
-      localStorage.setItem(KEYS.MON_INTERVAL, String(state.monitorIntervalSec));
-      restartMonitorTimer();
-    });
-    el('btnMonPrivacy').addEventListener('click', () => {
-      state.monitorPrivacy = !state.monitorPrivacy;
-      localStorage.setItem(KEYS.MON_PRIVACY, state.monitorPrivacy ? '1' : '0');
-      updateMonitorButtons();
-      renderMonitor();
-    });
-    el('btnMonSound').addEventListener('click', () => {
-      state.monitorSound = !state.monitorSound;
-      localStorage.setItem(KEYS.MON_SOUND, state.monitorSound ? '1' : '0');
-      updateMonitorButtons();
-    });
-    el('btnMonFull').addEventListener('click', () => {
-      const stage = el('monitorStage');
-      if (!document.fullscreenElement) {
-        if (stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
-        stage.classList.add('is-fullscreen');
-      } else {
-        if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
-        stage.classList.remove('is-fullscreen');
-      }
-    });
-    document.addEventListener('fullscreenchange', () => {
-      if (!document.fullscreenElement) el('monitorStage').classList.remove('is-fullscreen');
-    });
-    el('tab-monitor').addEventListener('click', (e) => {
-      const card = e.target.closest('[data-speak-no]');
-      if (!card || !state.monitorSound) return;
-      speakQueue(card.dataset.speakNo, card.dataset.speakName, card.dataset.speakStage);
-    });
-
-    // Report
-    document.querySelectorAll('[data-rep-range]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const today = getLocalToday();
-        if (btn.dataset.repRange === 'today') { el('repStart').value = today; el('repEnd').value = today; }
-        else if (btn.dataset.repRange === '7d') { const d = new Date(); d.setDate(d.getDate() - 6); el('repStart').value = toDateInput(d); el('repEnd').value = today; }
-        else if (btn.dataset.repRange === 'month') { el('repStart').value = today.slice(0, 8) + '01'; el('repEnd').value = today; }
-        loadReport(true);
+    $('btnNkBackNN').addEventListener('click', () => {
+      const k = state.queue.find((x) => x.id === state.selectedNKId);
+      if (!k) return;
+      askConfirm('Kembalikan ke Non-Nakes', `Kembalikan antrean #${pad2(k.nomor_antrean)} (${k.nama}) ke meja Non-Nakes?`, () => {
+        handleStatusChange(k.id, 'MENUNGGU_NON_NAKES', 'Nakes');
       });
     });
-    el('btnLoadReport').addEventListener('click', () => loadReport(true));
-    el('repTableSearch').addEventListener('input', renderReportTable);
-    el('btnExportCsv').addEventListener('click', exportCsv);
-    el('btnPrintReport').addEventListener('click', () => window.print());
+    $('formNakes').addEventListener('submit', handleSaveNakes);
 
-    // Admin PIN (Simple & Honest Error Handling)
-    el('formPinUnlock').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const pin = (el('pinInput').value || '').trim();
-      const errBox = el('pinError');
-      const btn = el('btnPinSubmit');
-      errBox.style.display = 'none';
+    // Monitor controls
+    $('btnMonSound').addEventListener('click', () => {
+      if (state.audioUnlocked) {
+        state.audioUnlocked = false;
+        updateVoiceStatusUI();
+        toast('Suara otomatis dimatikan sementara.', 'info', 2000);
+      } else {
+        unlockAudio();
+      }
+    });
+    $('btnMonTest').addEventListener('click', () => {
+      if (!state.audioUnlocked) unlockAudio();
+      const sample = 'Tes suara antrean Bahasa Indonesia berhasil. Nomor antrean lima, silakan menuju meja non nakes.';
+      enqueueSpeech(sample, true);
+      showSpotlight('TES SUARA INDONESIA', 5, 'Contoh Peserta', 'Silakan menuju Meja Non-Nakes');
+    });
+    $('monSpeakMode').value = state.speakMode;
+    $('monSpeakMode').addEventListener('change', (e) => {
+      state.speakMode = e.target.value;
+      localStorage.setItem(LS_KEYS.speakMode, state.speakMode);
+    });
+    $('monRefreshRate').value = String(state.refreshMs);
+    $('monRefreshRate').addEventListener('change', (e) => {
+      state.refreshMs = Number(e.target.value);
+      localStorage.setItem(LS_KEYS.refreshMs, String(state.refreshMs));
+      restartSyncLoop();
+      renderMonitor();
+      toast(state.refreshMs > 0 ? `Auto-refresh diatur tiap ${state.refreshMs / 1000} detik.` : 'Auto-refresh dimatikan (Manual).', 'info', 2200);
+    });
+    $('monMaskName').checked = state.maskName;
+    $('monMaskName').addEventListener('change', (e) => {
+      state.maskName = e.target.checked;
+      localStorage.setItem(LS_KEYS.maskName, state.maskName ? '1' : '0');
+      renderMonitor();
+    });
+    $('btnMonFullscreen').addEventListener('click', async () => {
+      const entering = !document.body.classList.contains('monitor-fs');
+      document.body.classList.toggle('monitor-fs', entering);
+      $('btnMonFullscreen').textContent = entering ? '✕ Keluar Layar Penuh' : '⛶ Layar Penuh';
+      if (entering && document.documentElement.requestFullscreen) {
+        try { await document.documentElement.requestFullscreen(); } catch (_) {}
+      } else if (!entering && document.fullscreenElement) {
+        try { await document.exitFullscreen(); } catch (_) {}
+      }
+      manageWakeLock();
+    });
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && document.body.classList.contains('monitor-fs')) {
+        document.body.classList.remove('monitor-fs');
+        $('btnMonFullscreen').textContent = '⛶ Layar Penuh';
+      }
+    });
 
-      if (state.mode === 'unconfigured') {
-        errBox.textContent = 'URL API belum diisi oleh programmer di file config.js.';
-        errBox.style.display = 'block';
+    // Pengawas filter
+    document.querySelectorAll('[data-pgwfilter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        document.querySelectorAll('[data-pgwfilter]').forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        state.pgwFilter = b.dataset.pgwfilter;
+        renderPengawas();
+      });
+    });
+
+    // Rekap
+    $('btnLoadReport').addEventListener('click', loadReport);
+    $('btnExportCsv').addEventListener('click', exportReportCsv);
+
+    // Admin
+    $('btnAdminLogin').addEventListener('click', handleAdminLogin);
+    $('adminPinInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') handleAdminLogin(); });
+    $('btnAdminLogout').addEventListener('click', () => {
+      state.adminPin = '';
+      sessionStorage.removeItem(LS_KEYS.adminPin);
+      $('adminPanel').style.display = 'none';
+      $('adminLockCard').style.display = 'block';
+      $('adminPinInput').value = '';
+    });
+    $('btnRefreshAdminStatus').addEventListener('click', loadAdminStatus);
+    $('btnInitDb').addEventListener('click', async () => {
+      try {
+        const res = await apiPost({ action: 'initDb', pin: state.adminPin });
+        toast(res.message || 'Database siap.', 'ok');
+        await loadAdminStatus();
+        await bootstrapApp(false);
+      } catch (err) { toast(err.message, 'err'); }
+    });
+    $('btnSaveApiOverride').addEventListener('click', () => {
+      const val = $('adminApiOverride').value.trim();
+      if (val) localStorage.setItem(LS_KEYS.apiOverride, val);
+      else localStorage.removeItem(LS_KEYS.apiOverride);
+      toast('URL API perangkat disimpan. Memuat ulang...', 'ok');
+      state.syncBootstrapped = false;
+      bootstrapApp(true);
+    });
+    $('btnAddPosyandu').addEventListener('click', () => {
+      $('psyModalTitle').textContent = 'Tambah Posyandu';
+      $('psyEditId').value = '';
+      $('formPosyandu').reset();
+      $('psyStatus').value = 'AKTIF';
+      openModal('posyanduModal');
+    });
+    $('formPosyandu').addEventListener('submit', handleSavePosyandu);
+
+    // Delegated click events
+    document.body.addEventListener('click', (e) => {
+      const closeBtn = e.target.closest('[data-close]');
+      if (closeBtn) { closeModal(closeBtn.dataset.close); return; }
+
+      const selNN = e.target.closest('[data-select-nn]');
+      if (selNN) {
+        state.selectedNNId = selNN.dataset.selectNn;
+        $('formNonNakes').dataset.loadedId = '';
+        renderNonNakesQueue();
+        renderNonNakesForm();
         return;
       }
 
-      btn.disabled = true;
-      btn.textContent = 'Memeriksa...';
-      try {
-        const res = await apiCall('verifyPin', { pin });
-        if (typeof res.valid !== 'boolean') {
-          errBox.textContent = 'Respon server tidak sesuai. Pastikan Code.gs v3 sudah di-deploy ulang.';
-          errBox.style.display = 'block';
-          return;
+      const selNK = e.target.closest('[data-select-nk]');
+      if (selNK) {
+        state.selectedNKId = selNK.dataset.selectNk;
+        $('formNakes').dataset.loadedId = '';
+        renderNakesQueue();
+        renderNakesForm();
+        return;
+      }
+
+      const act = e.target.closest('[data-action]');
+      if (!act) return;
+      const type = act.dataset.action;
+      if (type === 'queue') handleAddToQueue(act.dataset.pid);
+      else if (type === 'history') showHistoryModal(act.dataset.pid);
+      else if (type === 'speak') {
+        const k = state.queue.find((x) => x.id === act.dataset.kid);
+        if (k) callPatient(k, true, 'MEMANGGIL ANTREAN');
+      } else if (type === 'edit-psy') {
+        const p = state.posyanduList.find((x) => x.id === act.dataset.id);
+        if (p) {
+          $('psyModalTitle').textContent = 'Edit Posyandu';
+          $('psyEditId').value = p.id;
+          $('psyNama').value = p.nama || '';
+          $('psyRW').value = p.rw || '';
+          $('psyAlamat').value = p.alamat || '';
+          $('psyStatus').value = p.status_aktif || 'AKTIF';
+          openModal('posyanduModal');
         }
-        if (res.valid) {
-          state.adminUnlocked = true;
-          state.adminPin = pin;
-          sessionStorage.setItem(KEYS.ADMIN_OK, '1');
-          sessionStorage.setItem(KEYS.ADMIN_PIN, pin);
-          el('pinInput').value = '';
-          renderAdminView();
-          toast('Akses admin terbuka.', 'ok');
-        } else {
-          errBox.textContent = 'PIN salah.';
-          errBox.style.display = 'block';
-        }
-      } catch (err) {
-        errBox.textContent = 'Gagal memeriksa PIN ke server: ' + err.message;
-        errBox.style.display = 'block';
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Masuk';
       }
     });
 
-    el('btnLockAdmin').addEventListener('click', () => {
-      state.adminUnlocked = false;
-      state.adminPin = '';
-      sessionStorage.removeItem(KEYS.ADMIN_OK);
-      sessionStorage.removeItem(KEYS.ADMIN_PIN);
-      renderAdminView();
+    // Confirm modal buttons
+    $('confirmNo').addEventListener('click', () => { state.confirmCb = null; closeModal('confirmModal'); });
+    $('confirmYes').addEventListener('click', () => {
+      const cb = state.confirmCb;
+      state.confirmCb = null;
+      closeModal('confirmModal');
+      if (typeof cb === 'function') cb();
     });
 
-    el('btnRefreshStatus').addEventListener('click', async () => {
-      try {
-        const res = await apiCall('ping');
-        state.spreadsheetTitle = res.spreadsheetTitle || state.spreadsheetTitle;
-        state.dbCounts = res.counts || state.dbCounts;
-        state.lastSync = getLocalTime();
-        saveCache();
-        updateConnectionUi('ok');
-        renderAdminView();
-        toast(`Terhubung ke ${res.spreadsheetTitle} (v${res.version}).`, 'ok');
-      } catch (err) {
-        updateConnectionUi('offline');
-        toast('Koneksi gagal: ' + err.message, 'error');
+    // Live clock
+    setInterval(() => {
+      const c = $('monClock');
+      if (c) c.textContent = nowClockStr();
+    }, 1000);
+    $('monClock').textContent = nowClockStr();
+
+    // Auto-resume sync on screen wake / reconnect
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        checkSyncNow(false);
+        manageWakeLock();
       }
+      restartSyncLoop();
     });
-
-    el('btnInitDb').addEventListener('click', async () => {
-      try {
-        const res = await apiCall('initDatabase', { pin: state.adminPin });
-        toast(res.message || 'Header sheet siap.', 'ok');
-        syncBootstrap(false);
-      } catch (err) { toast('Gagal merapikan header: ' + err.message, 'error'); }
-    });
-
-    el('formPosyandu').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const item = {
-        id: el('posEditId').value || '',
-        nama: el('posNama').value.trim(),
-        rw: el('posRw').value.trim(),
-        alamat: el('posAlamat').value.trim(),
-        status_aktif: el('posStatus').value,
-      };
-      try {
-        const res = await apiCall('savePosyandu', { pin: state.adminPin, item });
-        state.posyandu = res.items || state.posyandu;
-        el('formPosyandu').reset();
-        el('posEditId').value = '';
-        el('btnCancelPosEdit').style.display = 'none';
-        saveCache();
-        renderAll();
-        toast('Data Posyandu berhasil disimpan.', 'ok');
-      } catch (err) { toast(err.message, 'error'); }
-    });
-    el('btnCancelPosEdit').addEventListener('click', () => {
-      el('formPosyandu').reset();
-      el('posEditId').value = '';
-      el('btnCancelPosEdit').style.display = 'none';
-    });
-    el('posyanduManageList').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-edit-pos]');
-      if (!btn) return;
-      const p = state.posyandu.find((x) => x.id === btn.dataset.editPos);
-      if (!p) return;
-      el('posEditId').value = p.id;
-      el('posNama').value = p.nama;
-      el('posRw').value = p.rw || '';
-      el('posAlamat').value = p.alamat || '';
-      el('posStatus').value = p.status_aktif || 'AKTIF';
-      el('btnCancelPosEdit').style.display = 'inline-flex';
-    });
-
-    document.querySelectorAll('.accordion-head').forEach((head) => {
-      head.addEventListener('click', () => head.parentElement.classList.toggle('open'));
-    });
-
-    el('btnTicketClose').addEventListener('click', () => el('modalTicket').classList.remove('open'));
-    el('btnTicketGoNn').addEventListener('click', () => { el('modalTicket').classList.remove('open'); switchTab('nonnakes'); });
-    el('btnHistClose').addEventListener('click', () => el('modalHistory').classList.remove('open'));
-    [el('modalTicket'), el('modalHistory')].forEach((m) => {
-      m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('open'); });
-    });
-
     window.addEventListener('online', () => {
-      updatePendingBanner();
-      syncBootstrap(false);
+      toast('Koneksi pulih — menyinkronkan data...', 'info', 2500);
+      checkSyncNow(true);
     });
   }
 
-  function resetForms() {
-    state.selectedNnVisitId = '';
-    state.selectedNkVisitId = '';
-    el('formNonNakes').style.display = 'none';
-    el('nnEmpty').style.display = 'block';
-    el('formNakes').style.display = 'none';
-    el('nkEmpty').style.display = 'block';
-    el('btnNkHistory').style.display = 'none';
-  }
-
-  /* ===========================
-   * TIMERS & SPEECH
-   * =========================== */
-
-  function startClock() {
-    if (state.clockTimer) clearInterval(state.clockTimer);
-    const tick = () => { el('monClock').textContent = getLocalTime(); };
-    tick();
-    state.clockTimer = setInterval(tick, 1000);
-  }
-
-  function restartMonitorTimer() {
-    if (state.monitorTimer) clearInterval(state.monitorTimer);
-    if (state.monitorIntervalSec > 0) {
-      state.monitorTimer = setInterval(() => {
-        if (state.activeTab === 'monitor' || state.activeTab === 'nonnakes' || state.activeTab === 'nakes') {
-          syncQueueOnly();
-        }
-      }, state.monitorIntervalSec * 1000);
+  function init() {
+    bindEvents();
+    initVoiceEngine();
+    initBroadcastChannel();
+    if (state.adminPin) {
+      $('adminLockCard').style.display = 'none';
+      $('adminPanel').style.display = 'block';
     }
-  }
-
-  function updateMonitorButtons() {
-    el('btnMonPrivacy').textContent = state.monitorPrivacy ? 'Nama Disamarkan' : 'Samarkan Nama';
-    el('btnMonSound').textContent = state.monitorSound ? 'Suara: ON' : 'Suara: OFF';
-  }
-
-  function speakQueue(no, name, stage) {
-    if (!('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const spokenName = state.monitorPrivacy ? '' : `, atas nama ${name}`;
-      const msg = new SpeechSynthesisUtterance(`Nomor antrean ${no}${spokenName}, silakan menuju ${stage}.`);
-      msg.lang = 'id-ID';
-      msg.rate = 0.95;
-      window.speechSynthesis.speak(msg);
-    } catch (e) {}
-  }
-
-  /* ===========================
-   * HELPERS
-   * =========================== */
-
-  function switchTab(tab) {
-    state.activeTab = tab;
-    document.querySelectorAll('.nav-btn[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tab));
-    if (tab === 'rekap' && !state.reportMeta) loadReport(false);
-    if (tab === 'monitor') renderMonitor();
-    if (tab === 'admin') renderAdminView();
-  }
-
-  function replaceQueueItem(item) {
-    if (!item) return;
-    const idx = state.queue.findIndex((x) => x.id === item.id);
-    if (idx >= 0) state.queue[idx] = item;
-    else state.queue.push(item);
-    state.summary = computeSummary(state.queue);
-    saveCache();
-    renderAll();
-  }
-
-  function computeSummary(arr) {
-    const s = emptySummary();
-    (arr || []).forEach((it) => {
-      s.total++;
-      if (it.status === 'MENUNGGU_NON_NAKES') s.menunggu_non_nakes++;
-      else if (it.status === 'MENUNGGU_NAKES') s.menunggu_nakes++;
-      else if (it.status === 'SELESAI') s.selesai++;
-      else if (it.status === 'BATAL') s.batal++;
-      const r = String(it.rujukan || '').trim().toLowerCase();
-      if (r && r !== 'tidak' && r !== '-') s.rujukan++;
-    });
-    return s;
-  }
-
-  function isNetworkError(err) {
-    return state.mode === 'fetch-api' && /fetch|network|failed|load failed|offline/i.test(String(err && err.message || ''));
-  }
-
-  function applyTheme(theme) {
-    const t = theme === 'light' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = t;
-    localStorage.setItem(KEYS.THEME, t);
-    const icon = el('themeIcon');
-    if (icon) {
-      icon.innerHTML = t === 'light'
-        ? '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'
-        : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>';
+    if (state.role && ROLE_TO_TAB[state.role]) {
+      switchTab(ROLE_TO_TAB[state.role]);
     }
-  }
-
-  function el(id) { return document.getElementById(id); }
-
-  function esc(str) {
-    return String(str === undefined || str === null ? '' : str)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-
-  function csvCell(val) {
-    let s = String(val === undefined || val === null ? '' : val);
-    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
-    if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
-    return s;
-  }
-
-  function pad2(n) { return String(n || 0).padStart(2, '0'); }
-
-  function statusClass(s) {
-    if (s === 'MENUNGGU_NON_NAKES') return 'non';
-    if (s === 'MENUNGGU_NAKES') return 'nakes';
-    if (s === 'SELESAI') return 'done';
-    return '';
-  }
-
-  function statusBadge(s) {
-    if (s === 'MENUNGGU_NON_NAKES') return '<span class="badge badge-non">Non-Nakes</span>';
-    if (s === 'MENUNGGU_NAKES') return '<span class="badge badge-nakes">Nakes</span>';
-    if (s === 'SELESAI') return '<span class="badge badge-done">Selesai</span>';
-    if (s === 'BATAL') return '<span class="badge badge-batal">Batal</span>';
-    return `<span class="badge badge-neutral">${esc(s)}</span>`;
-  }
-
-  function maskName(name) {
-    return String(name || '').split(/\s+/).map((w) => {
-      if (!w) return '';
-      if (w.length <= 2) return w[0] + '*';
-      return w.slice(0, 2) + '*'.repeat(Math.min(4, w.length - 2));
-    }).join(' ');
-  }
-
-  function getLocalToday() { return toDateInput(new Date()); }
-  function toDateInput(d) {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  }
-  function getLocalTime() {
-    const d = new Date();
-    return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
-  }
-  function formatDateLong(ymd) {
-    if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return ymd || '-';
-    const [y, m, d] = ymd.split('-').map(Number);
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    return `${d} ${months[(m - 1) % 12]} ${y}`;
-  }
-  function formatAge(dobStr) {
-    if (!dobStr || !/^\d{4}-\d{2}-\d{2}$/.test(dobStr)) return '-';
-    const [y, m, d] = dobStr.split('-').map(Number);
-    const now = new Date();
-    let years = now.getFullYear() - y;
-    let months = now.getMonth() - (m - 1);
-    if (now.getDate() < d) months--;
-    if (months < 0) { years--; months += 12; }
-    if (years < 0) return '-';
-    return years < 5 ? `${years} th ${months} bln` : `${years} th`;
-  }
-  function suggestKategori(dobStr) {
-    if (!dobStr || !/^\d{4}-\d{2}-\d{2}$/.test(dobStr)) return 'Dewasa';
-    const [y, m, d] = dobStr.split('-').map(Number);
-    const now = new Date();
-    let age = now.getFullYear() - y;
-    if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age--;
-    if (age < 5) return 'Balita';
-    if (age < 12) return 'Anak';
-    if (age < 18) return 'Remaja';
-    if (age >= 60) return 'Lansia';
-    return 'Dewasa';
-  }
-  function toast(msg, type = 'ok') {
-    const wrap = el('toastWrap');
-    const div = document.createElement('div');
-    div.className = 'toast' + (type === 'error' ? ' error' : type === 'warn' ? ' warn' : '');
-    div.textContent = msg;
-    wrap.appendChild(div);
-    setTimeout(() => {
-      div.style.opacity = '0';
-      div.style.transition = 'opacity 0.25s';
-      setTimeout(() => div.remove(), 260);
-    }, 3400);
+    bootstrapApp(true);
   }
 
   document.addEventListener('DOMContentLoaded', init);

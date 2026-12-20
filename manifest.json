@@ -1,14 +1,19 @@
 {
-  "name": "Sistem Posyandu v3",
-  "short_name": "Posyandu v3",
-  "description": "Pendaftaran, Pengukuran Non-Nakes, Pemeriksaan Nakes, Monitor Antrean, dan Rekap.",
+  "name": "Sistem Posyandu Terintegrasi v3.1",
+  "short_name": "Posyandu v3.1",
+  "description": "Pendaftaran, Pengukuran Non-Nakes, Pemeriksaan Nakes, Monitor Antrean Real-Time, dan Pengawas Posyandu.",
   "start_url": "./index.html",
-  "scope": "./",
   "display": "standalone",
-  "orientation": "any",
-  "background_color": "#0b1120",
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
   "theme_color": "#0f172a",
+  "lang": "id",
   "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
     {
       "src": "icon-192.png",
       "sizes": "192x192",
@@ -20,11 +25,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
     }
   ]
 }
